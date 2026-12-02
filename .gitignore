@@ -228,3 +228,4 @@ test/
 *.log.*
 
 data/
+.pip-audit-cache

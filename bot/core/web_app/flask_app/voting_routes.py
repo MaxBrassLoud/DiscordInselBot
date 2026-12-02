@@ -114,6 +114,30 @@ def _get_guild_members(guild_id: str) -> list[dict]:
     return result
 
 
+def _get_guild_member(guild_id: str, user_id: str) -> dict | None:
+    """Return a member only when the user is currently in the voting guild."""
+    if not guild_id or not user_id:
+        return None
+    member = _bot_get(f"/guilds/{guild_id}/members/{user_id}")
+    return member if isinstance(member, dict) and member.get("user") else None
+
+
+def _is_allowed_voter(voting: dict, user_id: str) -> bool:
+    """Enforce the voter allow-list and current guild membership server-side.
+
+    Client-side visibility filters are not authorization boundaries because a
+    user can always submit a handcrafted HTTP request.
+    """
+    allowed = voting.get("allowed_users")
+    if allowed != "ALL":
+        allowed_ids = {
+            item.strip() for item in str(allowed or "").split(",") if item.strip()
+        }
+        if str(user_id) not in allowed_ids:
+            return False
+    return _get_guild_member(str(voting.get("server_id") or ""), str(user_id)) is not None
+
+
 def _get_guild_roles(guild_id: str) -> list[dict]:
     """Fetch all roles of a guild (id + name + color)."""
     roles = _bot_get(f"/guilds/{guild_id}/roles") or []
@@ -227,6 +251,9 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
 
         user_id   = voter_session["user_id"]
         user_name = voter_session.get("display_name", "?")
+        if not _is_allowed_voter(voting, user_id):
+            session.pop(f"voter_{voting_id}", None)
+            return _render_error("Kein Zugriff", "Du bist für diese Abstimmung nicht zugelassen.", 403)
 
         voter_hash = _voter_hash(user_id, voting_id)
         existing = sb.table("voting_responses")\
@@ -285,9 +312,20 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
 
         voting_id = given_state.split(":", 1)[0]
 
-        r = sb.table("votings").select("is_active").eq("id", voting_id).execute()
+        r = sb.table("votings").select("is_active, ends_at, server_id, allowed_users").eq("id", voting_id).execute()
         if not r.data:
             return _render_error("Abstimmung nicht gefunden", "Diese Abstimmung existiert nicht.", 404)
+        voting_access = r.data[0]
+        if not voting_access.get("is_active", True):
+            return _render_error("Abstimmung geschlossen", "Diese Abstimmung ist nicht mehr aktiv.", 403)
+        ends_at = voting_access.get("ends_at")
+        if ends_at:
+            try:
+                if datetime.now(timezone.utc) >= datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                    sb.table("votings").update({"is_active": False}).eq("id", voting_id).execute()
+                    return _render_error("Abstimmung geschlossen", "Die Abstimmungsfrist ist abgelaufen.", 403)
+            except ValueError:
+                log.warning("[vote_callback] Ungültiges ends_at für %s", voting_id)
 
         tok = _exchange_code(voting_id, code)
         if not tok or "access_token" not in tok:
@@ -308,6 +346,12 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
             f"https://cdn.discordapp.com/avatars/{user_id}/{av}.png?size=64"
             if av else f"https://cdn.discordapp.com/embed/avatars/{disc}.png"
         )
+        if not _is_allowed_voter(voting_access, user_id):
+            return _render_error(
+                "Kein Zugriff",
+                "Du bist für diese Abstimmung nicht zugelassen oder nicht mehr Mitglied des Servers.",
+                403,
+            )
 
         session[f"voter_{voting_id}"] = {
             "user_id":      user_id,
@@ -344,6 +388,18 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
         if not voting.get("is_active", True):
             return jsonify({"error": "Abstimmung ist geschlossen"}), 403
 
+        # The page may never have been opened after the deadline.  Enforce the
+        # deadline here as well, because this endpoint is the actual write
+        # boundary and can be called directly.
+        ends_at = voting.get("ends_at")
+        if ends_at:
+            try:
+                if datetime.now(timezone.utc) >= datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                    sb.table("votings").update({"is_active": False}).eq("id", voting_id).execute()
+                    return jsonify({"error": "Abstimmung ist abgelaufen"}), 403
+            except ValueError:
+                log.warning("[vote_submit] Ungültiges ends_at für %s", voting_id)
+
         voter_session = session.get(f"voter_{voting_id}")
         if not voter_session or not voter_session.get("user_id"):
             return jsonify({"error": "Nicht eingeloggt"}), 401
@@ -353,6 +409,9 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
         username     = voter_session.get("username", "")
         avatar_url   = voter_session.get("avatar_url")
         voter_hash_val = _voter_hash(user_id, voting_id)
+        if not _is_allowed_voter(voting, user_id):
+            session.pop(f"voter_{voting_id}", None)
+            return jsonify({"error": "Nicht für diese Abstimmung zugelassen"}), 403
 
         existing = sb.table("voting_responses")\
             .select("id")\
@@ -510,6 +569,8 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
         if not r.data:
             return jsonify({"error": "Nicht gefunden"}), 404
         voting    = r.data[0]
+        if not _is_allowed_voter(voting, voter_session["user_id"]):
+            return jsonify({"error": "Nicht für diese Abstimmung zugelassen"}), 403
         server_id = voting.get("server_id", "")
         members   = _get_guild_members(server_id)
 

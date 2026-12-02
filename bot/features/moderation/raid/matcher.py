@@ -249,6 +249,25 @@ def _is_whitelisted(
         left_ok = start == 0 or not norm[start - 1].isalnum()
         right_ok = end >= len(norm) or not norm[end].isalnum()
         if not (left_ok and right_ok):
+            # Fuzzy matching maps a skeleton back to the original text.  A
+            # character mapping can make that span end one character before
+            # the actual token (e.g. a whitelisted "insel").  Expand to the
+            # enclosing token before rejecting the whitelist.  This remains
+            # safe for a real substring match: only the *complete* enclosing
+            # token may be whitelisted, never an arbitrary partial fragment.
+            token_start, token_end = start, end
+            while token_start < token_end and not norm[token_start].isalnum():
+                token_start += 1
+            while token_end > token_start and not norm[token_end - 1].isalnum():
+                token_end -= 1
+            while token_start > 0 and norm[token_start - 1].isalnum():
+                token_start -= 1
+            while token_end < len(norm) and norm[token_end].isalnum():
+                token_end += 1
+            enclosing = norm[token_start:token_end]
+            enclosing_forms = set(_reduce_forms(enclosing))
+            if enclosing_forms & set(entry.whitelist):
+                return True
             return False
     candidates = {token, alpha}
     if token:
