@@ -2,6 +2,7 @@ discord.py==2.4.0
 python-dotenv==1.0.1
 supabase==2.15.0
 Flask==3.0.3
+requests>=2.31.0
 # Platform extractors change frequently; keeping this current is required for
 # Twitch/YouTube live-status detection to continue working.
 yt-dlp>=2024.8.6

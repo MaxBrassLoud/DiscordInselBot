@@ -51,6 +51,10 @@ class StreamNotifierStateTests(unittest.TestCase):
         self.assertFalse(upcoming.is_live)
         self.assertTrue(live.is_live)
 
+    def test_platform_offline_responses_are_not_errors(self):
+        self.assertTrue(StreamDetector._is_not_live_error(Exception("The channel is not currently live")))
+        self.assertFalse(StreamDetector._is_not_live_error(Exception("network connection refused")))
+
     def test_recognises_concrete_replay_urls_but_not_channel_urls(self):
         self.assertTrue(StreamDetector.is_recording_url("youtube", "https://www.youtube.com/watch?v=abc"))
         self.assertTrue(StreamDetector.is_recording_url("twitch", "https://www.twitch.tv/example/videos/123"))

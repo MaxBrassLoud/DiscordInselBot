@@ -14,10 +14,32 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlsplit
 
 import yt_dlp
+from yt_dlp.utils import UserNotLive
 
 from bot.utils.logger import get_logger
 
 logger = get_logger("stream_notifications.detector")
+
+
+class _QuietYtDlpLogger:
+    """Route extractor diagnostics away from stdout/stderr.
+
+    yt-dlp writes an ``ERROR`` line for the entirely normal Twitch response
+    "channel is not currently live". The notifier maps that response to a
+    regular offline status, so printing it as an error is both noisy and wrong.
+    """
+
+    def debug(self, _message: str) -> None:
+        return
+
+    def warning(self, _message: str) -> None:
+        return
+
+    def error(self, _message: str) -> None:
+        return
+
+
+_OFFLINE_RESULT = object()
 
 
 @dataclass(slots=True)
@@ -70,7 +92,14 @@ class StreamDetector:
         return None
 
     @staticmethod
-    def _fetch_info_blocking(url: str) -> dict[str, Any] | None:
+    def _is_not_live_error(error: BaseException) -> bool:
+        text = str(error).casefold()
+        return isinstance(error, UserNotLive) or any(marker in text for marker in (
+            "not currently live", "user is not live", "channel is offline",
+        ))
+
+    @staticmethod
+    def _fetch_info_blocking(url: str) -> dict[str, Any] | object | None:
         options = {
             "quiet": True,
             "no_warnings": True,
@@ -79,11 +108,16 @@ class StreamDetector:
             "socket_timeout": 20,
             "retries": 1,
             "extractor_retries": 1,
+            "logger": _QuietYtDlpLogger(),
         }
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 return ydl.extract_info(url, download=False)
+        except UserNotLive:
+            return _OFFLINE_RESULT
         except Exception as exc:  # yt-dlp has many extractor-specific errors
+            if StreamDetector._is_not_live_error(exc):
+                return _OFFLINE_RESULT
             logger.info("[detector] Abfrage fehlgeschlagen für %s: %s", url, exc)
             return None
 
@@ -231,4 +265,6 @@ class StreamDetector:
             logger.warning("[detector] Unerwarteter Fehler für %s: %s", url, exc)
             return LiveStatus(error="Stream-Abfrage fehlgeschlagen")
 
+        if info is _OFFLINE_RESULT:
+            return LiveStatus(is_live=False, url=url)
         return cls.from_info(info, url)
