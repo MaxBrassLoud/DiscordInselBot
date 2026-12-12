@@ -148,6 +148,10 @@ class WelcomerCog(commands.Cog):
         view = SetupWelcomerView(interaction.guild_id, current)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
 
+    @welcomer.command(name="bearbeiten", description="Bearbeite Willkommens- und Abschiedsnachrichten")
+    async def welcomer_bearbeiten(self, interaction: discord.Interaction):
+        await self.setup_welcomer.callback(self, interaction)
+
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         try:

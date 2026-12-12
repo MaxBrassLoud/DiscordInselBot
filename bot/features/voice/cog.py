@@ -1494,11 +1494,12 @@ class VoiceSetupView(discord.ui.View):
         super().__init__(timeout=300)
         self.guild_id       = str(guild_id)
         self.bot            = bot
-        self.category_id:   str | None = None
-        self.channel_name:  str        = "➕  Kanal erstellen"
-        self.empty_timeout: int        = 30
-        self.allowed_roles: list[str]  = []
-        self.creator_roles: list[str]  = []
+        cfg = _get_config(self.guild_id) or {}
+        self.category_id:   str | None = str(cfg["category_id"]) if cfg.get("category_id") else None
+        self.channel_name:  str        = cfg.get("channel_name") or "➕  Kanal erstellen"
+        self.empty_timeout: int        = int(cfg.get("empty_timeout") or 30)
+        self.allowed_roles: list[str]  = _parse_role_ids(cfg.get("allowed_role_ids", ""))
+        self.creator_roles: list[str]  = _parse_role_ids(cfg.get("creator_role_ids", ""))
         self._rebuild()
 
     def _build_embed(self) -> discord.Embed:
@@ -1600,13 +1601,6 @@ class VoiceSetupView(discord.ui.View):
                 return
 
             cfg = _get_config(str(guild.id))
-            if cfg and cfg.get("channel_id"):
-                old_ch = guild.get_channel(int(cfg["channel_id"]))
-                if old_ch:
-                    try:
-                        await old_ch.delete(reason="Voice Creator – Neu eingerichtet")
-                    except Exception:
-                        pass
 
             ow = {
                 guild.default_role: discord.PermissionOverwrite(view_channel=True, connect=True, speak=False),
@@ -1617,12 +1611,21 @@ class VoiceSetupView(discord.ui.View):
                 if role:
                     ow[role] = discord.PermissionOverwrite(view_channel=True, connect=True)
 
-            creator_ch = await guild.create_voice_channel(
-                name=self.channel_name,
-                category=category,
-                overwrites=ow,
-                reason="Voice Creator Setup",
-            )
+            creator_ch = guild.get_channel(int(cfg["channel_id"])) if cfg and cfg.get("channel_id") else None
+            if creator_ch:
+                await creator_ch.edit(
+                    name=self.channel_name,
+                    category=category,
+                    overwrites=ow,
+                    reason="Voice Creator Einstellungen aktualisiert",
+                )
+            else:
+                creator_ch = await guild.create_voice_channel(
+                    name=self.channel_name,
+                    category=category,
+                    overwrites=ow,
+                    reason="Voice Creator Setup",
+                )
 
             _save_config(str(guild.id), {
                 "category_id":      str(self.category_id) if self.category_id else None,
@@ -1634,7 +1637,7 @@ class VoiceSetupView(discord.ui.View):
             })
 
             embed = self._build_embed()
-            embed.title = "✅ Voice Creator eingerichtet!"
+            embed.title = "✅ Voice Creator gespeichert!"
             embed.color = discord.Color.green()
             embed.add_field(name="🎙️ Erstell-Kanal", value=creator_ch.mention, inline=False)
             for item in self.children:
@@ -1708,6 +1711,10 @@ class VoiceCog(commands.Cog):
             return
         view = VoiceSetupView(guild_id=interaction.guild_id, bot=self.bot)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
+
+    @voice.command(name="bearbeiten", description="Bearbeite den Voice Channel Creator")
+    async def voice_bearbeiten(self, interaction: discord.Interaction):
+        await self.voice_setup.callback(self, interaction)
 
     @commands.Cog.listener()
     async def on_voice_state_update(

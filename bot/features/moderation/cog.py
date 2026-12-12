@@ -209,7 +209,8 @@ def _set_log_channel_id(server_id: str, channel_id: str):
     if existing.data:
         sb.table("settings").update(data).eq("guild_id", server_id).execute()
     else:
-        sb.table("settings").insert(data).execute()
+        from bot.core.settings import build_settings_insert
+        sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
 
 
 def _log_action(
@@ -541,7 +542,7 @@ class ModerationSetupView(discord.ui.View):
     def __init__(self, guild_id: int):
         super().__init__(timeout=300)
         self.guild_id   = str(guild_id)
-        self.channel_id: str | None = None
+        self.channel_id: str | None = _get_log_channel_id(self.guild_id)
         self._rebuild()
 
     def _build_embed(self) -> discord.Embed:
@@ -850,6 +851,10 @@ class ModerationCog(commands.Cog):
             return
         view = ModerationSetupView(interaction.guild_id)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
+
+    @moderation.command(name="bearbeiten", description="Bearbeite den Moderations-Log-Kanal")
+    async def moderation_bearbeiten(self, interaction: discord.Interaction):
+        await self.moderation_setup.callback(self, interaction)
 
     @moderation.command(name="timeout", description="Versetzt einen User in den Timeout")
     @app_commands.describe(mitglied="Der User der in den Timeout versetzt werden soll")

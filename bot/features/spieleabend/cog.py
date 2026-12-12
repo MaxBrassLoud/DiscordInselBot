@@ -39,16 +39,23 @@ class SpielabendCog(commands.Cog):
         if not has_admin_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
+        settings = await get_settings(str(interaction.guild_id)) or {}
+        editing = bool(settings.get("channel_id") or settings.get("ping_role_id"))
         embed = discord.Embed(
-            title="⚙️ Spieleabend Bot Setup",
-            description="Wähle die Einstellungen für den Spieleabend Bot aus:",
+            title="✏️ Spieleabend bearbeiten" if editing else "⚙️ Spieleabend Bot Setup",
+            description="Wähle die Einstellungen für den Spieleabend Bot aus. Bestehende Werte bleiben erhalten, bis du sie änderst:",
             color=discord.Color.blue()
         )
-        embed.add_field(name="🔔 Ping Rolle",    value="*Nicht ausgewählt*", inline=False)
-        embed.add_field(name="📢 Kanal",         value="*Nicht ausgewählt*", inline=False)
-        embed.add_field(name="🗑️ Lösch-Rollen", value="*Nicht ausgewählt*", inline=False)
+        embed.add_field(name="🔔 Ping Rolle",    value=f"<@&{settings['ping_role_id']}>" if settings.get("ping_role_id") else "*Nicht ausgewählt*", inline=False)
+        embed.add_field(name="📢 Kanal",         value=f"<#{settings['channel_id']}>" if settings.get("channel_id") else "*Nicht ausgewählt*", inline=False)
+        delete_roles = [r for r in str(settings.get("delete_role_ids") or "").split(",") if r]
+        embed.add_field(name="🗑️ Lösch-Rollen", value=" ".join(f"<@&{r}>" for r in delete_roles) or "*Nicht ausgewählt*", inline=False)
         embed.set_footer(text="Wähle alle Optionen aus und klicke dann auf Speichern")
-        await interaction.response.send_message(embed=embed, view=SetupSpielabendView(interaction.guild_id), ephemeral=True)
+        await interaction.response.send_message(embed=embed, view=SetupSpielabendView(interaction.guild_id, settings), ephemeral=True)
+
+    @spieleabend_group.command(name="bearbeiten", description="Bearbeite die Spieleabend-Einstellungen")
+    async def spieleabend_bearbeiten(self, interaction: discord.Interaction):
+        await self.setup_spieleabend.callback(self, interaction)
 
     @spieleabend_group.command(name="erstellen", description="Erstelle einen neuen Spieleabend")
     async def spieleabend(self, interaction: discord.Interaction):

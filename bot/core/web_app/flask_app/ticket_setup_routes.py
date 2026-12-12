@@ -404,7 +404,8 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             if existing.data:
                 sb.table("settings").update(data).eq("guild_id", server_id).execute()
             else:
-                sb.table("settings").insert(data).execute()
+                from bot.core.settings import build_settings_insert
+                sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
             return jsonify({"ok": True})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -452,7 +453,8 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             if existing.data:
                 sb.table("settings").update(data).eq("guild_id", server_id).execute()
             else:
-                sb.table("settings").insert(data).execute()
+                from bot.core.settings import build_settings_insert
+                sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
             return jsonify({"ok": True})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -492,6 +494,65 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             log.info(f"[setup] {skipped} Server übersprungen (Bot nicht vorhanden)")
 
         return jsonify({"servers": servers})
+
+    # ── GET /api/setup/status/<server_id> ────────────────────────────────────
+    @app.route("/api/setup/status/<server_id>")
+    @login_required
+    def api_setup_status(server_id):
+        """Return a small, failure-tolerant setup summary for the overview.
+
+        The individual setup pages remain the source of truth.  This endpoint is
+        deliberately best-effort so an optional feature or a migration that has
+        not run yet never prevents admins from opening the setup screen.
+        """
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+
+        try:
+            from bot.core.supabase_client import get_supabase
+            sb = get_supabase()
+
+            def first(table: str, key: str = "guild_id") -> dict:
+                try:
+                    result = sb.table(table).select("*").eq(key, server_id).limit(1).execute()
+                    return result.data[0] if result.data else {}
+                except Exception:
+                    return {}
+
+            def exists(table: str, key: str = "guild_id") -> bool:
+                try:
+                    return bool(sb.table(table).select("id").eq(key, server_id).limit(1).execute().data)
+                except Exception:
+                    return False
+
+            settings = first("settings")
+            tickets = first("ticket_servers", "server_id")
+            applications = first("application_servers", "server_id")
+            voice = first("voice_creator_config", "server_id")
+            stream = first("stream_notifications_config")
+
+            statuses = {
+                "tickets": bool(tickets.get("panel_channel_id")),
+                "applications": bool(applications.get("panel_channel_id")),
+                "welcomer": bool(settings.get("welcome_channel_id") or settings.get("goodbye_channel_id")),
+                "media": bool(settings.get("image_channel_id")),
+                "voice": bool(voice),
+                "moderation": bool(settings.get("moderation_log_channel_id")),
+                "spieleabend": bool(settings.get("channel_id") or settings.get("ping_role_id")),
+                "events": bool(settings.get("event_channel_id")),
+                "rollen": exists("role_modules"),
+                "level": bool(settings.get("level_channel_id")),
+                "streamnotifications": bool(stream.get("channel_id")),
+                "geburtstage": bool(settings.get("birthday_channel_id")),
+                "webdashboard": bool(
+                    tickets.get("web_admin_role_ids") or applications.get("web_admin_role_ids")
+                ),
+            }
+            return jsonify({"statuses": statuses})
+        except Exception as e:
+            log.warning(f"[setup] Status konnte nicht geladen werden: {e}")
+            return jsonify({"statuses": {}})
 
 
 def _get_all_known_server_ids():

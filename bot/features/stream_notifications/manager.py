@@ -1,193 +1,231 @@
-"""
-bot/features/stream_notifications/manager.py
-=============================================
-Zentrale Verwaltung der Streamer-Datensätze in Supabase.
+"""Persistence boundary for stream notifications.
 
-Alle Funktionen sind synchron; Aufrufer nutzen sie direkt oder via
-`asyncio.to_thread`, falls der Eventloop geschont werden soll.
+The Supabase client used by this project is synchronous. Callers in the
+Discord event loop therefore run these methods through ``asyncio.to_thread``.
+Keeping all SQL-shaped operations here makes the notifier testable and stops
+command handlers from having to know invitation or state defaults.
 """
 from __future__ import annotations
 
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 
 logger = get_logger("stream_notifications.manager")
 
-INVITATION_TTL_HOURS = 24 * 7  # 7 Tage
+INVITATION_TTL_HOURS = 7 * 24
+ACTIVE_INVITATION_STATUS = "accepted"
 
 
-def _now_iso() -> str:
+def utcnow_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-class StreamAccountManager:
+def initial_invitation_status(discord_user_id: Optional[str]) -> str:
+    """External channels are active immediately; linked users opt in by DM."""
+    return "pending" if discord_user_id else ACTIVE_INVITATION_STATUS
 
-    # ── Config ────────────────────────────────────────────────────────────
+
+class StreamAccountManager:
+    # Configuration ---------------------------------------------------------
     @staticmethod
-    def get_config(guild_id: str) -> dict:
+    def get_config(guild_id: str) -> dict[str, Any]:
         try:
-            r = get_supabase().table("stream_notifications_config") \
-                .select("*").eq("guild_id", str(guild_id)).limit(1).execute()
-            return dict(r.data[0]) if r.data else {}
-        except Exception as e:
-            logger.error(f"[manager] get_config: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_config")
+                .select("*")
+                .eq("guild_id", str(guild_id))
+                .limit(1)
+                .execute()
+            )
+            return dict(result.data[0]) if result.data else {}
+        except Exception as exc:
+            logger.error("[manager] config laden: %s", exc)
             return {}
 
     @staticmethod
-    def upsert_config(guild_id: str, data: dict) -> bool:
+    def upsert_config(guild_id: str, fields: dict[str, Any]) -> bool:
         try:
-            sb = get_supabase()
-            payload = {**data, "guild_id": str(guild_id)}
-            existing = sb.table("stream_notifications_config") \
-                .select("id").eq("guild_id", str(guild_id)).execute()
+            client = get_supabase()
+            payload = {**fields, "guild_id": str(guild_id)}
+            existing = (
+                client.table("stream_notifications_config")
+                .select("id")
+                .eq("guild_id", str(guild_id))
+                .limit(1)
+                .execute()
+            )
             if existing.data:
-                sb.table("stream_notifications_config").update(payload) \
-                    .eq("guild_id", str(guild_id)).execute()
+                client.table("stream_notifications_config").update(payload).eq(
+                    "guild_id", str(guild_id)
+                ).execute()
             else:
-                sb.table("stream_notifications_config").insert(payload).execute()
+                client.table("stream_notifications_config").insert(payload).execute()
             return True
-        except Exception as e:
-            logger.error(f"[manager] upsert_config: {e}")
+        except Exception as exc:
+            logger.error("[manager] config speichern: %s", exc)
             return False
 
-    # ── Accounts ──────────────────────────────────────────────────────────
+    # Accounts --------------------------------------------------------------
     @staticmethod
-    def list_accounts(guild_id: str) -> list[dict]:
+    def list_accounts(guild_id: str) -> list[dict[str, Any]]:
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("guild_id", str(guild_id)) \
-                .order("added_at", desc=False).execute()
-            return r.data or []
-        except Exception as e:
-            logger.error(f"[manager] list_accounts: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .select("*")
+                .eq("guild_id", str(guild_id))
+                .order("added_at", desc=False)
+                .execute()
+            )
+            return list(result.data or [])
+        except Exception as exc:
+            logger.error("[manager] Accounts laden: %s", exc)
             return []
 
     @staticmethod
-    def get_account(account_id: int) -> Optional[dict]:
+    def get_account(account_id: int) -> Optional[dict[str, Any]]:
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("id", account_id).limit(1).execute()
-            return dict(r.data[0]) if r.data else None
-        except Exception as e:
-            logger.error(f"[manager] get_account: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .select("*")
+                .eq("id", int(account_id))
+                .limit(1)
+                .execute()
+            )
+            return dict(result.data[0]) if result.data else None
+        except Exception as exc:
+            logger.error("[manager] Account %s laden: %s", account_id, exc)
             return None
 
     @staticmethod
-    def find_account_by_token(token: str) -> Optional[dict]:
-        if not token:
-            return None
+    def get_accounts_for_discord_user(
+        guild_id: str, discord_user_id: str
+    ) -> list[dict[str, Any]]:
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("invitation_token", token).limit(1).execute()
-            return dict(r.data[0]) if r.data else None
-        except Exception as e:
-            logger.error(f"[manager] find_account_by_token: {e}")
-            return None
-
-    @staticmethod
-    def get_accounts_for_discord_user(discord_user_id: str) -> list[dict]:
-        try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("discord_user_id", str(discord_user_id)) \
-                .order("added_at", desc=True).execute()
-            return r.data or []
-        except Exception as e:
-            logger.error(f"[manager] get_accounts_for_discord_user: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .select("*")
+                .eq("guild_id", str(guild_id))
+                .eq("discord_user_id", str(discord_user_id))
+                .order("added_at", desc=True)
+                .execute()
+            )
+            return list(result.data or [])
+        except Exception as exc:
+            logger.error("[manager] User-Accounts laden: %s", exc)
             return []
 
     @staticmethod
-    def get_active_accounts() -> list[dict]:
-        """Alle akzeptierten Accounts (über alle Server) für den Checker."""
+    def get_active_accounts() -> list[dict[str, Any]]:
+        """All opted-in/directly-active accounts across guilds."""
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("invitation_status", "accepted").execute()
-            return r.data or []
-        except Exception as e:
-            logger.error(f"[manager] get_active_accounts: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .select("*")
+                .eq("invitation_status", ACTIVE_INVITATION_STATUS)
+                .execute()
+            )
+            return [row for row in (result.data or []) if row.get("enabled", True) is not False]
+        except Exception as exc:
+            logger.error("[manager] Aktive Accounts laden: %s", exc)
             return []
 
     @staticmethod
-    def get_pending_invitations() -> list[dict]:
+    def get_pending_invitations() -> list[dict[str, Any]]:
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .select("*").eq("invitation_status", "pending").execute()
-            return r.data or []
-        except Exception as e:
-            logger.error(f"[manager] get_pending_invitations: {e}")
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .select("*")
+                .eq("invitation_status", "pending")
+                .execute()
+            )
+            return list(result.data or [])
+        except Exception as exc:
+            logger.error("[manager] Offene Einladungen laden: %s", exc)
             return []
 
     @staticmethod
     def create_account(
+        *,
         guild_id: str,
         platform: str,
         account_id: str,
         account_name: str,
+        stream_url: str,
         discord_user_id: Optional[str],
         alert_enabled: bool,
+        alert_channel_id: Optional[str],
         added_by: str,
-    ) -> Optional[dict]:
-        token: Optional[str] = None
-        expires: Optional[str] = None
-        status = "none"
-        if discord_user_id:
+    ) -> Optional[dict[str, Any]]:
+        user_id = str(discord_user_id) if discord_user_id else None
+        status = initial_invitation_status(user_id)
+        expires = None
+        token = None
+        if status == "pending":
             token = secrets.token_urlsafe(32)
             expires = (
                 datetime.now(timezone.utc) + timedelta(hours=INVITATION_TTL_HOURS)
             ).isoformat()
-            status = "pending"
 
         payload = {
-            "guild_id":               str(guild_id),
-            "platform":               platform,
-            "account_id":             account_id,
-            "account_name":           account_name,
-            "discord_user_id":        discord_user_id,
-            "alert_enabled":          alert_enabled,
-            "added_by":               str(added_by),
-            "invitation_status":      status,
-            "invitation_token":       token,
-            "invitation_expires_at":  expires,
-            "is_live":                False,
-            "live_role_given":        False,
-            "streamer_role_given":    False,
+            "guild_id": str(guild_id),
+            "platform": platform,
+            "account_id": account_id,
+            "account_name": account_name,
+            "stream_url": stream_url,
+            "channel_id": alert_channel_id,
+            "discord_user_id": user_id,
+            "alert_enabled": bool(alert_enabled),
+            "enabled": True,
+            "added_by": str(added_by),
+            "invitation_status": status,
+            "invitation_token": token,
+            "invitation_expires_at": expires,
+            "is_live": False,
+            "live_role_given": False,
+            "streamer_role_given": False,
         }
         try:
-            r = get_supabase().table("stream_notifications_accounts") \
-                .insert(payload).execute()
-            return dict(r.data[0]) if r.data else None
-        except Exception as e:
-            logger.error(f"[manager] create_account: {e}")
+            result = get_supabase().table("stream_notifications_accounts").insert(payload).execute()
+            return dict(result.data[0]) if result.data else None
+        except Exception as exc:
+            logger.error("[manager] Account anlegen: %s", exc)
             return None
 
     @staticmethod
-    def update_account(account_id: int, fields: dict) -> bool:
-        try:
-            fields = {**fields, "added_at": fields.get("added_at")} \
-                if "added_at" in fields else fields
-            # leeres added_at wieder entfernen, um Unfug zu vermeiden
-            fields.pop("added_at", None)
-            get_supabase().table("stream_notifications_accounts") \
-                .update(fields).eq("id", account_id).execute()
+    def update_account(account_id: int, fields: dict[str, Any]) -> bool:
+        if not fields:
             return True
-        except Exception as e:
-            logger.error(f"[manager] update_account: {e}")
+        try:
+            get_supabase().table("stream_notifications_accounts").update(fields).eq(
+                "id", int(account_id)
+            ).execute()
+            return True
+        except Exception as exc:
+            logger.error("[manager] Account %s aktualisieren: %s", account_id, exc)
             return False
 
     @staticmethod
     def delete_account(account_id: int) -> bool:
         try:
-            get_supabase().table("stream_notifications_accounts") \
-                .delete().eq("id", account_id).execute()
+            get_supabase().table("stream_notifications_accounts").delete().eq(
+                "id", int(account_id)
+            ).execute()
             return True
-        except Exception as e:
-            logger.error(f"[manager] delete_account: {e}")
+        except Exception as exc:
+            logger.error("[manager] Account %s löschen: %s", account_id, exc)
             return False
 
-    # ── Refresh-Token ─────────────────────────────────────────────────────
+    # Invitation lifecycle --------------------------------------------------
     @staticmethod
     def issue_new_invitation_token(account_id: int) -> Optional[str]:
         token = secrets.token_urlsafe(32)
@@ -195,21 +233,54 @@ class StreamAccountManager:
             datetime.now(timezone.utc) + timedelta(hours=INVITATION_TTL_HOURS)
         ).isoformat()
         ok = StreamAccountManager.update_account(account_id, {
-            "invitation_status":      "pending",
-            "invitation_token":       token,
-            "invitation_expires_at":  expires,
+            "invitation_status": "pending",
+            "invitation_token": token,
+            "invitation_expires_at": expires,
         })
         return token if ok else None
 
     @staticmethod
-    def is_expired(account: dict) -> bool:
-        exp = account.get("invitation_expires_at")
-        if not exp:
+    def is_expired(account: dict[str, Any]) -> bool:
+        value = account.get("invitation_expires_at")
+        if not value:
             return False
         try:
-            exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
-            if exp_dt.tzinfo is None:
-                exp_dt = exp_dt.replace(tzinfo=timezone.utc)
-            return exp_dt < datetime.now(timezone.utc)
-        except Exception:
+            expires_at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            return expires_at <= datetime.now(timezone.utc)
+        except (TypeError, ValueError):
             return False
+
+    # Role ownership --------------------------------------------------------
+    @staticmethod
+    def user_has_other_streamer_account(account: dict[str, Any]) -> bool:
+        """Whether removing this account must retain the permanent role."""
+        user_id = account.get("discord_user_id")
+        if not user_id:
+            return False
+        for other in StreamAccountManager.get_accounts_for_discord_user(
+            str(account["guild_id"]), str(user_id)
+        ):
+            if other.get("id") == account.get("id"):
+                continue
+            if (
+                other.get("invitation_status") == ACTIVE_INVITATION_STATUS
+                and other.get("alert_enabled") is not False
+                and other.get("enabled", True) is not False
+            ):
+                return True
+        return False
+
+    @staticmethod
+    def user_has_other_live_account(account: dict[str, Any]) -> bool:
+        """Whether removing the current live marker must retain the live role."""
+        user_id = account.get("discord_user_id")
+        if not user_id:
+            return False
+        for other in StreamAccountManager.get_accounts_for_discord_user(
+            str(account["guild_id"]), str(user_id)
+        ):
+            if other.get("id") != account.get("id") and other.get("is_live"):
+                return True
+        return False

@@ -1,6 +1,7 @@
 """bot/features/web/cog.py – /web_setup Command"""
 
 import discord
+import os
 from discord.ext import commands
 from discord import app_commands
 
@@ -9,6 +10,122 @@ from bot.utils.permissions import has_admin_rights
 from bot.utils.logger import get_logger
 
 logger = get_logger("web")
+
+
+# The web overview and this Discord menu deliberately use the same catalogue.
+# A feature therefore never has to be discovered through a ticket-specific
+# command first.  Entries without a callback need Discord's slash-command
+# parameters (channel/roles), so the menu shows the exact command instead.
+FEATURE_CATALOG = {
+    "tickets": ("🎫", "Ticket-System", "TicketsCog", "ticket_bearbeiten", "/ticket bearbeiten"),
+    "applications": ("📋", "Bewerbungs-System", "ApplicationsCog", "bewerbung_bearbeiten", "/bewerbung bearbeiten"),
+    "welcomer": ("👋", "Willkommens-Nachrichten", "WelcomerCog", "welcomer_bearbeiten", "/welcomer bearbeiten"),
+    "media": ("📷", "Medien-Weiterleitung", "MediaCog", "media_bearbeiten", "/media bearbeiten"),
+    "voice": ("🎙️", "Voice Channel Creator", "VoiceCog", "voice_bearbeiten", "/voice bearbeiten"),
+    "moderation": ("🛡️", "Moderation", "ModerationCog", "moderation_bearbeiten", "/moderation bearbeiten"),
+    "spieleabend": ("🎮", "Spieleabende", "SpielabendCog", "spieleabend_bearbeiten", "/spieleabend bearbeiten"),
+    "events": ("📅", "Event-System", "EventsCog", "event_bearbeiten", "/event bearbeiten"),
+    "rollen": ("🏷️", "Rollenvergabe", "RollenCog", "rollen_bearbeiten", "/rollen bearbeiten"),
+    "level": ("⭐", "Level-System", "LevelsCog", "level_bearbeiten", "/level bearbeiten"),
+    "streamnotifications": ("📺", "Stream-Benachrichtigungen", None, None, "/streamalerts bearbeiten"),
+    "geburtstage": ("🎂", "Geburtstage", None, None, "/geburtstag bearbeiten"),
+    "webdashboard": ("🌐", "Web-Dashboard", "WebCog", "web_setup", "/web setup"),
+}
+
+
+class FeatureHubView(discord.ui.View):
+    """One Discord entry point for setup and later editing of every feature."""
+
+    def __init__(self, bot: commands.Bot, server_id: int, web_base_url: str):
+        super().__init__(timeout=300)
+        self.bot = bot
+        self.server_id = server_id
+        self.web_base_url = web_base_url
+        self.selected = "tickets"
+        web_button = discord.ui.Button(
+            label="Im Web bearbeiten",
+            emoji="🌐",
+            style=discord.ButtonStyle.link,
+            url=(f"{web_base_url}/dashboard/setup/tickets?server_id={server_id}" if web_base_url else "https://discord.com"),
+            row=1,
+        )
+        web_button.disabled = not bool(web_base_url)
+        self.add_item(web_button)
+        self._refresh_items()
+
+    def _spec(self):
+        return FEATURE_CATALOG[self.selected]
+
+    def _embed(self) -> discord.Embed:
+        icon, name, _cog, _method, command = self._spec()
+        embed = discord.Embed(
+            title=f"{icon} {name}",
+            description=(
+                "Wähle ein Feature und öffne seinen Editor direkt im Bot oder im Web. "
+                "Der gleiche Einstieg funktioniert sowohl für eine neue Einrichtung als auch für spätere Änderungen."
+            ),
+            color=discord.Color.blurple(),
+        )
+        embed.add_field(name="Bot", value=f"**{command}**", inline=True)
+        embed.add_field(
+            name="Web",
+            value="Button **Im Web bearbeiten**" if self.web_base_url else "Web-Dashboard ist noch nicht konfiguriert.",
+            inline=True,
+        )
+        if _cog is None:
+            embed.add_field(
+                name="Hinweis",
+                value="Dieses Feature benötigt Kanal- bzw. Rollenangaben. Starte den angegebenen Slash-Command; Discord bietet die Auswahl direkt an.",
+                inline=False,
+            )
+        embed.set_footer(text="Feature auswählen → im Bot oder Web bearbeiten")
+        return embed
+
+    def _refresh_items(self):
+        if self.web_base_url:
+            for item in self.children:
+                if isinstance(item, discord.ui.Button) and item.url:
+                    item.url = f"{self.web_base_url}/dashboard/setup/{self.selected}?server_id={self.server_id}"
+
+    @discord.ui.select(
+        placeholder="Feature einrichten oder bearbeiten…",
+        options=[
+            discord.SelectOption(label=name, value=key, emoji=icon)
+            for key, (icon, name, *_rest) in FEATURE_CATALOG.items()
+        ],
+        row=0,
+    )
+    async def select_feature(self, interaction: discord.Interaction, select: discord.ui.Select):
+        self.selected = select.values[0]
+        self._refresh_items()
+        await interaction.response.edit_message(embed=self._embed(), view=self)
+
+    @discord.ui.button(label="Bot-Editor öffnen", emoji="🛠️", style=discord.ButtonStyle.primary, row=1)
+    async def open_bot_editor(self, interaction: discord.Interaction, _button: discord.ui.Button):
+        _icon, _name, cog_name, method_name, command_text = self._spec()
+        if cog_name is None:
+            await interaction.response.send_message(
+                f"Nutze **{command_text}**. Discord fragt dich dort nach allen benötigten Kanälen und Rollen.",
+                ephemeral=True,
+            )
+            return
+
+        cog = self.bot.get_cog(cog_name)
+        command = getattr(cog, method_name, None) if cog else None
+        callback = getattr(command, "callback", None)
+        if callback is None:
+            await interaction.response.send_message(
+                f"Der Editor ist gerade nicht verfügbar. Nutze bitte **{command_text}**.", ephemeral=True
+            )
+            return
+        try:
+            await callback(cog, interaction)
+        except Exception as exc:
+            logger.exception("[feature_hub] Editor konnte nicht gestartet werden: %s", exc)
+            if interaction.response.is_done():
+                await interaction.followup.send(f"❌ Editor konnte nicht geöffnet werden. Nutze **{command_text}**.", ephemeral=True)
+            else:
+                await interaction.response.send_message(f"❌ Editor konnte nicht geöffnet werden. Nutze **{command_text}**.", ephemeral=True)
 
 
 # ── WebAdmin Setup View ───────────────────────────────────────────────────────
@@ -128,6 +245,27 @@ class WebCog(commands.Cog):
         name= "web",
         description="Web System"
     )
+
+    @web.command(
+        name="features",
+        description="Öffne die zentrale Einrichtung und Bearbeitung aller Features"
+    )
+    async def web_features(self, interaction: discord.Interaction):
+        """A single Discord entry point which keeps setup and later edits together."""
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
+            return
+
+        base_url = os.getenv("WEB_BASE_URL", "").rstrip("/")
+        if not base_url.startswith(("http://", "https://")):
+            base_url = ""
+
+        view = FeatureHubView(self.bot, interaction.guild_id, base_url)
+        await interaction.response.send_message(
+            embed=view._embed(),
+            view=view,
+            ephemeral=True,
+        )
 
     @web.command(
         name="setup",

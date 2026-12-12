@@ -38,13 +38,13 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
 
     def _upsert_settings(sb_func, guild_id: str, data: dict):
         from bot.core.supabase_client import get_supabase
+        from bot.core.settings import build_settings_insert
         sb = get_supabase()
         existing = sb.table("settings").select("id").eq("guild_id", guild_id).execute()
         if existing.data:
             sb.table("settings").update(data).eq("guild_id", guild_id).execute()
         else:
-            data["guild_id"] = guild_id
-            sb.table("settings").insert(data).execute()
+            sb.table("settings").insert(build_settings_insert(guild_id, data)).execute()
 
     # ══════════════════════════════════════════════════════════════════════════
     # MODERATION
@@ -331,12 +331,28 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             sb = get_supabase()
             cfg_row = sb.table("stream_notifications_config").select("*").eq("guild_id", server_id).execute()
             cfg = cfg_row.data[0] if cfg_row.data else {}
-            accounts = sb.table("stream_notifications_accounts").select("*").eq("guild_id", server_id).execute().data or []
+            rows = sb.table("stream_notifications_accounts").select("*").eq("guild_id", server_id).execute().data or []
+            # Invitation tokens must never leave the server. The dashboard only
+            # needs display/status data; accept/decline remains a Discord DM.
+            account_fields = (
+                "id", "platform", "account_id", "account_name", "stream_url",
+                "channel_id", "alert_enabled", "enabled", "is_live",
+                "invitation_status", "last_check_at", "last_error",
+                "last_viewer_count", "recording_url", "stream_ended_at",
+            )
+            accounts = [
+                {field: row.get(field) for field in account_fields}
+                for row in rows
+            ]
             guild = _cached_guild(server_id)
             return jsonify({
                 "config": {
                     "channel_id": cfg.get("channel_id"),
                     "enabled":    cfg.get("enabled", True),
+                    "mention_role_id": cfg.get("mention_role_id"),
+                    "streamer_role_id": cfg.get("streamer_role_id"),
+                    "live_role_id": cfg.get("live_role_id"),
+                    "log_channel_id": cfg.get("log_channel_id"),
                 },
                 "accounts": accounts,
                 "guild": {"name": guild.get("name", server_id) if guild else server_id, "icon": _guild_icon_url(guild) if guild else None},
@@ -354,10 +370,11 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             from bot.core.supabase_client import get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
+            enabled = body.get("enabled", True)
             data = {
                 "guild_id":   server_id,
                 "channel_id": body.get("channel_id") or None,
-                "enabled":    bool(body.get("enabled", True)),
+                "enabled":    enabled if isinstance(enabled, bool) else str(enabled).lower() in {"1", "true", "on"},
             }
             existing = sb.table("stream_notifications_config").select("id").eq("guild_id", server_id).execute()
             if existing.data:

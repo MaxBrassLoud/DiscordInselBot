@@ -129,6 +129,10 @@ class MediaCog(commands.Cog):
         view = SetupMediaView(interaction.guild_id, current_config)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
 
+    @media.command(name="bearbeiten", description="Bearbeite die Medien-Weiterleitung")
+    async def media_bearbeiten(self, interaction: discord.Interaction):
+        await self.setup_media.callback(self, interaction)
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot:

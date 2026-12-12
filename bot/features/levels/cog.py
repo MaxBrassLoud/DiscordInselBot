@@ -240,7 +240,8 @@ def _set_level_channel(server_id: str, channel_id: Optional[str], enabled: bool 
     if existing.data:
         sb.table("settings").update(data).eq("guild_id", server_id).execute()
     else:
-        sb.table("settings").insert(data).execute()
+        from bot.core.settings import build_settings_insert
+        sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
 
 def _get_leaderboard(server_id: str, limit: int = 10) -> List[dict]:
     try:
@@ -317,8 +318,13 @@ class LevelSetupView(discord.ui.View):
     def __init__(self, guild_id: int):
         super().__init__(timeout=300)
         self.guild_id = str(guild_id)
-        self.channel_id: Optional[str] = None
-        self.enabled = True
+        try:
+            row = get_supabase().table("settings").select("level_channel_id, levels_enabled").eq("guild_id", self.guild_id).execute()
+            cfg = row.data[0] if row.data else {}
+        except Exception:
+            cfg = {}
+        self.channel_id: Optional[str] = cfg.get("level_channel_id")
+        self.enabled = cfg.get("levels_enabled", True)
         self._rebuild()
 
     def _build_embed(self) -> discord.Embed:
@@ -714,6 +720,10 @@ class LevelsCog(commands.Cog):
             return
         view = LevelSetupView(interaction.guild_id)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
+
+    @level.command(name="bearbeiten", description="Bearbeite die Einstellungen des Level-Systems")
+    async def level_bearbeiten(self, interaction: discord.Interaction):
+        await self.level_setup.callback(self, interaction)
 
     @level.command(name="reset")
     @app_commands.describe(mitglied="User zurücksetzen")

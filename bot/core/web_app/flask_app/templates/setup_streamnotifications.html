@@ -59,7 +59,7 @@
 <div class="setup-body">
   <div class="panel-card">
     <div class="panel-title">Stream-Benachrichtigungen</div>
-    <div class="panel-sub">Konfiguriere den Fallback-Kanal und aktiviere/deaktiviere Benachrichtigungen.</div>
+    <div class="panel-sub">Der Schalter pausiert öffentliche Alerts. Die Live-Erkennung und Rollen bleiben zuverlässig synchron.</div>
 
     <div class="toggle-row">
       <div><div class="toggle-label">📺 Benachrichtigungen aktiviert</div><div class="toggle-sub">Stream-Alerts werden gesendet</div></div>
@@ -84,7 +84,7 @@
       <div style="color:var(--text3);font-size:0.83rem;">Lade...</div>
     </div>
     <div style="margin-top:12px;font-size:0.78rem;color:var(--text3);">
-      Accounts hinzufügen mit <code style="background:var(--bg-surface);padding:1px 5px;border-radius:3px;color:var(--green);font-size:0.76rem;">/streamnotifications add</code> im Discord.
+      Accounts und Rollen verwaltest du mit <code style="background:var(--bg-surface);padding:1px 5px;border-radius:3px;color:var(--green);font-size:0.76rem;">/streamalerts add</code> im Discord.
     </div>
   </div>
 </div>
@@ -122,15 +122,21 @@ async function loadConfig() {
     if (d.config) {
       setSelectValue('cfg_channel', d.config.channel_id);
       if (d.config.enabled !== undefined) document.getElementById('cfg_enabled').checked = d.config.enabled !== false;
-      }, 100);
     }
     if (d.accounts && d.accounts.length) {
-      document.getElementById('accountList').innerHTML = d.accounts.map(a =>
-        `<div class="account-item">
+      document.getElementById('accountList').innerHTML = d.accounts.map(a => {
+        const live = a.is_live ? '🔴 live' : '⚫ offline';
+        const mode = a.alert_enabled === false ? 'ohne Alert' : 'Alert';
+        const tracker = a.enabled === false ? 'pausiert' : 'aktiv';
+        const name = esc(a.account_name || a.account_id);
+        const link = safeExternalUrl(a.stream_url);
+        const recording = safeExternalUrl(a.recording_url);
+        const viewers = a.last_viewer_count === null || a.last_viewer_count === undefined ? '' : ` · 👥 ${esc(a.last_viewer_count)}`;
+        return `<div class="account-item">
           <span class="account-item-platform">${a.platform === 'youtube' ? '📺 YT' : '💜 Twitch'}</span>
-          <span class="account-item-name">${esc(a.account_name || a.account_id)}</span>
-        </div>`
-      ).join('');
+          <span class="account-item-name">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:inherit;">${name}</a>` : name}<br><small style="color:var(--text3);">${live} · ${esc(mode)} · ${esc(tracker)} · ${esc(a.invitation_status || 'aktiv')}${viewers}</small>${recording ? `<br><a href="${esc(recording)}" target="_blank" rel="noopener noreferrer" style="font-size:.76rem;color:var(--green2);">▶ Aufzeichnung ansehen</a>` : ''}</span>
+        </div>`;
+      }).join('');
     } else {
       document.getElementById('accountList').innerHTML = '<div style="color:var(--text3);font-size:0.83rem;">Noch keine Accounts registriert.</div>';
     }
@@ -151,6 +157,12 @@ async function saveConfig() {
 }
 
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function safeExternalUrl(value) {
+  try {
+    const url = new URL(String(value || ''));
+    return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+  } catch (_) { return ''; }
+}
 function toast(msg, type='ok') {
   const t = document.createElement('div'); t.className = `toast ${type}`;
   t.innerHTML = `<span>${type==='ok'?'✅':'❌'}</span><span>${esc(msg)}</span>`;

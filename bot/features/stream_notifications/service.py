@@ -1,16 +1,9 @@
-"""
-bot/features/stream_notifications/service.py
-=============================================
-Gemeinsame Geschäftslogik:
-  • activate_account()          – Streamer-Rolle bei Annahme vergeben
-  • deactivate_account()        – Rollen bei Entfernung entziehen
-  • handle_live_transition()    – Live-Rolle + Alert senden
-  • handle_offline_transition() – Live-Rolle wieder entfernen
-"""
+"""Discord-side lifecycle, live-post refreshes and VOD links."""
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 import discord
 
@@ -19,232 +12,382 @@ from bot.utils.logger import get_logger
 logger = get_logger("stream_notifications.service")
 
 
-def _guild_and_member(bot: discord.Client, guild_id, user_id):
-    """Sicher (guild, member) holen – beide dürfen None sein."""
+def _as_int(value: Any) -> Optional[int]:
     try:
-        guild = bot.get_guild(int(guild_id))
+        return int(value)
     except (TypeError, ValueError):
-        return None, None
-    if not guild or not user_id:
-        return guild, None
+        return None
+
+
+def _as_datetime(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
     try:
-        return guild, guild.get_member(int(user_id))
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
-        return guild, None
+        return None
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# ACCOUNT LIFECYCLE
-# ══════════════════════════════════════════════════════════════════════════════
+def _guild_and_member(
+    bot: discord.Client, guild_id: Any, user_id: Any
+) -> tuple[Optional[discord.Guild], Optional[discord.Member]]:
+    guild_id_int = _as_int(guild_id)
+    guild = bot.get_guild(guild_id_int) if guild_id_int else None
+    user_id_int = _as_int(user_id)
+    return guild, (guild.get_member(user_id_int) if guild and user_id_int else None)
 
-async def activate_account(bot: discord.Client, account: dict) -> bool:
-    """Vergibt bei Annahme die Streamer-Rolle (nur wenn alert_enabled)."""
-    if not account.get("alert_enabled"):
-        return True
-    if not account.get("discord_user_id"):
-        return True
 
+def _role(guild: discord.Guild, role_id: Any) -> Optional[discord.Role]:
+    role_id_int = _as_int(role_id)
+    return guild.get_role(role_id_int) if role_id_int else None
+
+
+async def _manager_call(method, *args, **kwargs):
+    return await asyncio.to_thread(method, *args, **kwargs)
+
+
+async def _get_config(guild_id: Any) -> dict[str, Any]:
     from .manager import StreamAccountManager
-    guild, member = _guild_and_member(
-        bot, account["guild_id"], account["discord_user_id"]
-    )
-    if not guild:
-        logger.warning(f"[service] Guild {account['guild_id']} nicht gefunden.")
-        return False
-    if not member:
-        logger.info(
-            f"[service] User {account['discord_user_id']} nicht (mehr) auf Guild {guild.id}."
-        )
-        return False
 
-    config = StreamAccountManager.get_config(account["guild_id"])
-    role_id = config.get("streamer_role_id")
-    if not role_id:
-        logger.warning(
-            f"[service] streamer_role_id fehlt in Config von Guild {guild.id}."
-        )
-        return False
+    return await _manager_call(StreamAccountManager.get_config, str(guild_id))
 
-    role = guild.get_role(int(role_id))
-    if not role:
-        logger.warning(f"[service] Rolle {role_id} nicht gefunden auf Guild {guild.id}.")
-        return False
 
+async def _add_role(member: discord.Member, role: discord.Role, reason: str) -> bool:
     if role in member.roles:
         return True
     try:
-        await member.add_roles(role, reason="Stream-Benachrichtigung angenommen")
-        logger.info(f"[service] {member} → Streamer-Rolle {role.name}")
+        await member.add_roles(role, reason=reason)
         return True
     except discord.Forbidden:
-        logger.warning(
-            f"[service] Keine Berechtigung, {member} die Rolle {role.name} zu geben."
-        )
-        return False
-    except Exception as e:
-        logger.error(f"[service] add_roles: {e}")
-        return False
+        logger.warning("[service] Fehlende Rollenrechte für %s (%s)", member, role.id)
+    except discord.HTTPException as exc:
+        logger.warning("[service] Rolle %s vergeben fehlgeschlagen: %s", role.id, exc)
+    return False
 
 
-async def deactivate_account(bot: discord.Client, account: dict) -> bool:
-    """Entzieht Streamer- und Live-Rolle."""
+async def _remove_role(member: discord.Member, role: discord.Role, reason: str) -> bool:
+    if role not in member.roles:
+        return True
+    try:
+        await member.remove_roles(role, reason=reason)
+        return True
+    except discord.Forbidden:
+        logger.warning("[service] Fehlende Rollenrechte für %s (%s)", member, role.id)
+    except discord.HTTPException as exc:
+        logger.warning("[service] Rolle %s entziehen fehlgeschlagen: %s", role.id, exc)
+    return False
+
+
+async def activate_account(bot: discord.Client, account: dict[str, Any]) -> bool:
+    """Give permanent/live roles after the linked user accepted the invitation."""
     if not account.get("discord_user_id"):
         return True
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    if not guild or not member:
+        return False
+    config = await _get_config(account["guild_id"])
+    ok = True
+    if account.get("alert_enabled") is not False:
+        streamer_role = _role(guild, config.get("streamer_role_id"))
+        if streamer_role:
+            ok = await _add_role(member, streamer_role, "Stream-Notifier: Einladung angenommen") and ok
+    if account.get("is_live"):
+        live_role = _role(guild, config.get("live_role_id"))
+        if live_role:
+            ok = await _add_role(member, live_role, "Stream-Notifier: Stream ist live") and ok
+    return ok
 
-    from .manager import StreamAccountManager
-    guild, member = _guild_and_member(
-        bot, account["guild_id"], account["discord_user_id"]
-    )
+
+async def deactivate_account(bot: discord.Client, account: dict[str, Any]) -> bool:
+    """Remove roles only if no other linked stream still owns them."""
+    if not account.get("discord_user_id"):
+        return True
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
     if not guild or not member:
         return True
-
-    config = StreamAccountManager.get_config(account["guild_id"])
-    roles_to_remove: list[discord.Role] = []
-    for key in ("streamer_role_id", "live_role_id"):
-        rid = config.get(key)
-        if not rid:
-            continue
-        role = guild.get_role(int(rid))
-        if role and role in member.roles:
-            roles_to_remove.append(role)
-
-    for role in roles_to_remove:
-        try:
-            await member.remove_roles(role, reason="Stream-Benachrichtigung entfernt")
-            logger.info(f"[service] {member} ← Rolle {role.name} entfernt")
-        except discord.Forbidden:
-            logger.warning(
-                f"[service] Keine Berechtigung, {member} Rolle {role.name} zu entfernen."
-            )
-        except Exception as e:
-            logger.error(f"[service] remove_roles {role.name}: {e}")
-
-    return True
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# LIVE-TRANSITIONS
-# ══════════════════════════════════════════════════════════════════════════════
-
-async def handle_live_transition(bot: discord.Client, account: dict, live_status) -> None:
-    """Streamer geht online → Live-Rolle + ggf. Channel-Alert."""
     from .manager import StreamAccountManager
 
-    guild, member = _guild_and_member(
-        bot, account["guild_id"], account.get("discord_user_id")
-    )
-    if not guild:
-        return
-
-    config = StreamAccountManager.get_config(account["guild_id"])
-
-    # 1. Live-Rolle (Roter Punkt) vergeben
-    live_role_id = config.get("live_role_id")
-    if member and live_role_id:
-        live_role = guild.get_role(int(live_role_id))
-        if live_role and live_role not in member.roles:
-            try:
-                await member.add_roles(live_role, reason="Streamer ist live")
-                logger.info(f"[service] {member} → Live-Rolle {live_role.name}")
-            except Exception as e:
-                logger.warning(f"[service] add live role: {e}")
-
-    # 2. Channel-Alert senden (nur bei alert_enabled)
-    if account.get("alert_enabled"):
-        channel_id = config.get("channel_id")
-        if channel_id:
-            channel = guild.get_channel(int(channel_id))
-            if channel:
-                await _send_live_alert(channel, account, live_status, config, member)
-
-    # 3. Zustand speichern
-    StreamAccountManager.update_account(account["id"], {
-        "is_live": True,
-        "live_since": datetime.now(timezone.utc).isoformat(),
-    })
+    config = await _get_config(account["guild_id"])
+    keep_streamer = await _manager_call(StreamAccountManager.user_has_other_streamer_account, account)
+    keep_live = await _manager_call(StreamAccountManager.user_has_other_live_account, account)
+    ok = True
+    if not keep_streamer:
+        role = _role(guild, config.get("streamer_role_id"))
+        if role:
+            ok = await _remove_role(member, role, "Stream-Notifier: Account entfernt") and ok
+    if not keep_live:
+        role = _role(guild, config.get("live_role_id"))
+        if role:
+            ok = await _remove_role(member, role, "Stream-Notifier: Account entfernt") and ok
+    return ok
 
 
-async def handle_offline_transition(bot: discord.Client, account: dict) -> None:
-    """Streamer geht offline → Live-Rolle entfernen."""
+async def set_alert_mode(bot: discord.Client, account: dict[str, Any], enabled: bool) -> bool:
+    """Reconcile the permanent streamer role after changing public alerts."""
+    if not account.get("discord_user_id"):
+        return True
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    if not guild or not member:
+        return False
+    config = await _get_config(account["guild_id"])
+    role = _role(guild, config.get("streamer_role_id"))
+    if not role:
+        return True
+    if enabled:
+        return await _add_role(member, role, "Stream-Notifier: Alerts aktiviert")
     from .manager import StreamAccountManager
 
-    guild, member = _guild_and_member(
-        bot, account["guild_id"], account.get("discord_user_id")
-    )
-    if guild and member:
-        config = StreamAccountManager.get_config(account["guild_id"])
-        live_role_id = config.get("live_role_id")
-        if live_role_id:
-            live_role = guild.get_role(int(live_role_id))
-            if live_role and live_role in member.roles:
-                try:
-                    await member.remove_roles(live_role, reason="Stream beendet")
-                    logger.info(f"[service] {member} ← Live-Rolle entfernt")
-                except Exception as e:
-                    logger.warning(f"[service] remove live role: {e}")
-
-    StreamAccountManager.update_account(account["id"], {
-        "is_live": False,
-        "live_since": None,
-    })
+    if await _manager_call(StreamAccountManager.user_has_other_streamer_account, account):
+        return True
+    return await _remove_role(member, role, "Stream-Notifier: Alerts deaktiviert")
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# ALERT-EMBED
-# ══════════════════════════════════════════════════════════════════════════════
+def _platform_name(account: dict[str, Any]) -> str:
+    return "Twitch" if account.get("platform") == "twitch" else "YouTube"
 
-async def _send_live_alert(
-    channel: discord.TextChannel,
-    account: dict,
-    live_status,
-    config: dict,
-    member: Optional[discord.Member],
-):
-    platform = "Twitch" if account["platform"] == "twitch" else "YouTube"
-    title = live_status.title or f"{account['account_name'] or account['account_id']} ist live!"
 
+def _stream_view(stream_url: Optional[str]) -> Optional[discord.ui.View]:
+    if not stream_url:
+        return None
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Stream öffnen", url=stream_url, emoji="📺"))
+    return view
+
+
+def _recording_view(recording_url: Optional[str]) -> Optional[discord.ui.View]:
+    if not recording_url:
+        return None
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(label="Aufzeichnung ansehen", url=recording_url, emoji="▶️"))
+    return view
+
+
+def _live_embed(
+    account: dict[str, Any], live_status: Any, member: Optional[discord.Member], started_at: str
+) -> discord.Embed:
+    account_name = account.get("account_name") or account.get("account_id")
+    stream_url = live_status.url or account.get("last_stream_url") or account.get("stream_url")
+    started = _as_datetime(started_at) or datetime.now(timezone.utc)
     embed = discord.Embed(
-        title=f"🔴 {title}",
-        url=live_status.url,
+        title=f"🔴 {live_status.title or f'{account_name} ist live!'}",
+        url=stream_url,
+        description=f"**{account_name}** ist jetzt auf {_platform_name(account)} live.",
         color=discord.Color.red(),
-        timestamp=datetime.now(timezone.utc),
+        timestamp=started,
     )
-    embed.add_field(name="📺 Plattform", value=platform, inline=True)
+    embed.add_field(name="Plattform", value=_platform_name(account), inline=True)
+    embed.add_field(name="Live seit", value=f"<t:{int(started.timestamp())}:R>", inline=True)
+    viewers = live_status.viewer_count
+    if viewers is None:
+        viewers = account.get("last_viewer_count")
     embed.add_field(
-        name="🎬 Account",
-        value=f"`{account['account_id']}`",
+        name="Aktuelle Zuschauer",
+        value=str(viewers) if viewers is not None else "nicht verfügbar",
         inline=True,
     )
-    if live_status.viewer_count:
-        embed.add_field(
-            name="👥 Zuschauer",
-            value=str(live_status.viewer_count),
-            inline=True,
-        )
     if live_status.thumbnail:
         embed.set_image(url=live_status.thumbnail)
     if member:
-        embed.set_footer(
-            text=f"Gestartet · {member.display_name}",
-            icon_url=member.display_avatar.url if member.display_avatar else None,
-        )
-    else:
-        embed.set_footer(text="Gestartet")
+        embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
+    return embed
 
-    # Nur Streamer-Rolle pingen, keine @everyone/@here
-    content_parts = []
-    role_id = config.get("streamer_role_id")
-    if role_id:
-        content_parts.append(f"<@&{role_id}>")
-    content = " ".join(content_parts) if content_parts else None
 
+def _offline_embed(account: dict[str, Any], member: Optional[discord.Member]) -> discord.Embed:
+    account_name = account.get("account_name") or account.get("account_id")
+    started = _as_datetime(account.get("live_since") or account.get("last_stream_started_at"))
+    ended = _as_datetime(account.get("stream_ended_at")) or datetime.now(timezone.utc)
+    title = account.get("last_stream_title") or f"{account_name} war live"
+    embed = discord.Embed(
+        title=f"⚫ Stream beendet · {title}",
+        url=account.get("recording_url") or account.get("last_stream_url"),
+        description=f"Der Stream von **{account_name}** auf {_platform_name(account)} ist beendet.",
+        color=discord.Color.dark_grey(),
+        timestamp=ended,
+    )
+    embed.add_field(name="Beendet", value=f"<t:{int(ended.timestamp())}:R>", inline=True)
+    if started:
+        duration = max(0, int((ended - started).total_seconds()))
+        hours, remainder = divmod(duration, 3600)
+        minutes = remainder // 60
+        embed.add_field(name="Dauer", value=f"{hours} Std. {minutes:02d} Min.", inline=True)
+    if account.get("last_viewer_count") is not None:
+        embed.add_field(name="Zuletzt gesehen", value=str(account["last_viewer_count"]), inline=True)
+    if account.get("recording_url"):
+        embed.add_field(name="Aufzeichnung", value="Über den Button unten ansehen.", inline=False)
+    elif account.get("recording_checked_at"):
+        embed.add_field(name="Aufzeichnung", value="Noch keine öffentliche Aufzeichnung gefunden.", inline=False)
+    if member:
+        embed.set_author(name=member.display_name, icon_url=member.display_avatar.url)
+    return embed
+
+
+async def _fetch_live_message(bot: discord.Client, account: dict[str, Any]) -> Optional[discord.Message]:
+    guild, _ = _guild_and_member(bot, account.get("guild_id"), None)
+    channel_id = _as_int(account.get("live_message_channel_id"))
+    message_id = _as_int(account.get("live_message_id"))
+    if not guild or not channel_id or not message_id:
+        return None
+    channel = guild.get_channel(channel_id)
+    if not channel or not hasattr(channel, "fetch_message"):
+        return None
     try:
-        await channel.send(
-            content=content,
-            embed=embed,
+        return await channel.fetch_message(message_id)
+    except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+        return None
+
+
+async def _send_live_alert(
+    channel: Any,
+    account: dict[str, Any],
+    live_status: Any,
+    config: dict[str, Any],
+    member: Optional[discord.Member],
+    started_at: str,
+) -> Optional[discord.Message]:
+    mention_role_id = config.get("mention_role_id")
+    try:
+        return await channel.send(
+            content=f"<@&{mention_role_id}>" if mention_role_id else None,
+            embed=_live_embed(account, live_status, member, started_at),
+            view=_stream_view(live_status.url or account.get("stream_url")),
             allowed_mentions=discord.AllowedMentions(
-                everyone=False, here=False, roles=True, users=False
+                everyone=False, users=False, roles=bool(mention_role_id), replied_user=False
             ),
         )
-    except Exception as e:
-        logger.error(f"[service] Live-Alert senden fehlgeschlagen: {e}")
+    except (discord.Forbidden, discord.HTTPException) as exc:
+        logger.error("[service] Live-Alert für Account %s fehlgeschlagen: %s", account.get("id"), exc)
+        return None
+
+
+async def handle_live_transition(bot: discord.Client, account: dict[str, Any], live_status: Any) -> None:
+    """Start a single live post, grant the temporary role and persist its IDs."""
+    from .manager import StreamAccountManager, utcnow_iso
+
+    started_at = utcnow_iso()
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    config = await _get_config(account["guild_id"])
+    if guild and member:
+        live_role = _role(guild, config.get("live_role_id"))
+        if live_role:
+            await _add_role(member, live_role, "Stream-Notifier: Stream gestartet")
+
+    message = None
+    if guild and account.get("alert_enabled") is not False and config.get("enabled", True) is not False:
+        channel_id = _as_int(account.get("channel_id") or config.get("channel_id"))
+        channel = guild.get_channel(channel_id) if channel_id else None
+        if channel and hasattr(channel, "send"):
+            message = await _send_live_alert(channel, account, live_status, config, member, started_at)
+        elif channel_id:
+            logger.warning("[service] Alert-Kanal %s in Guild %s nicht gefunden", channel_id, guild.id)
+
+    await _manager_call(StreamAccountManager.update_account, account["id"], {
+        "is_live": True,
+        "live_since": started_at,
+        "live_role_given": bool(member and config.get("live_role_id")),
+        "live_message_id": str(message.id) if message else None,
+        "live_message_channel_id": str(message.channel.id) if message else None,
+        "last_stream_url": live_status.url or account.get("stream_url"),
+        "last_stream_title": live_status.title,
+        "last_stream_started_at": started_at,
+        "last_viewer_count": live_status.viewer_count,
+        "stream_ended_at": None,
+        "recording_url": None,
+        "recording_checked_at": None,
+    })
+
+
+async def refresh_live_message(bot: discord.Client, account: dict[str, Any], live_status: Any) -> None:
+    """Edit the existing alert; no recurring messages or repeated pings."""
+    from .manager import StreamAccountManager
+
+    started_at = account.get("live_since") or datetime.now(timezone.utc).isoformat()
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    message = await _fetch_live_message(bot, account)
+    if message:
+        try:
+            await message.edit(
+                embed=_live_embed(account, live_status, member, started_at),
+                view=_stream_view(live_status.url or account.get("last_stream_url") or account.get("stream_url")),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            logger.info("[service] Live-Post für Account %s nicht aktualisierbar: %s", account["id"], exc)
+            message = None
+    updates = {
+        "last_stream_url": live_status.url or account.get("last_stream_url") or account.get("stream_url"),
+        "last_stream_title": live_status.title or account.get("last_stream_title"),
+        "last_viewer_count": (
+            live_status.viewer_count
+            if live_status.viewer_count is not None
+            else account.get("last_viewer_count")
+        ),
+    }
+    if not message and account.get("live_message_id"):
+        updates.update({"live_message_id": None, "live_message_channel_id": None})
+    await _manager_call(StreamAccountManager.update_account, account["id"], updates)
+
+
+async def handle_offline_transition(
+    bot: discord.Client, account: dict[str, Any], recording_url: Optional[str] = None
+) -> None:
+    """Grey out the same alert post and remove the temporary live role."""
+    from .manager import StreamAccountManager, utcnow_iso
+
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    if guild and member:
+        keep_live = await _manager_call(StreamAccountManager.user_has_other_live_account, account)
+        if not keep_live:
+            config = await _get_config(account["guild_id"])
+            live_role = _role(guild, config.get("live_role_id"))
+            if live_role:
+                await _remove_role(member, live_role, "Stream-Notifier: Stream beendet")
+
+    ended_at = utcnow_iso()
+    offline_account = {
+        **account,
+        "stream_ended_at": ended_at,
+        "recording_url": recording_url or account.get("recording_url"),
+        "recording_checked_at": ended_at,
+    }
+    message = await _fetch_live_message(bot, offline_account)
+    if message:
+        try:
+            await message.edit(
+                embed=_offline_embed(offline_account, member),
+                view=_recording_view(offline_account.get("recording_url")),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            logger.info("[service] Offline-Post für Account %s nicht aktualisierbar: %s", account["id"], exc)
+
+    await _manager_call(StreamAccountManager.update_account, account["id"], {
+        "is_live": False,
+        "live_since": None,
+        "live_role_given": False,
+        "stream_ended_at": ended_at,
+        "recording_url": recording_url or account.get("recording_url"),
+        "recording_checked_at": ended_at,
+    })
+
+
+async def attach_recording(bot: discord.Client, account: dict[str, Any], recording_url: str) -> None:
+    """Attach a VOD discovered after the stream ended to the grey live post."""
+    from .manager import StreamAccountManager
+
+    updated = {**account, "recording_url": recording_url, "recording_checked_at": datetime.now(timezone.utc).isoformat()}
+    guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    message = await _fetch_live_message(bot, updated)
+    if message:
+        try:
+            await message.edit(
+                embed=_offline_embed(updated, member),
+                view=_recording_view(recording_url),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException) as exc:
+            logger.info("[service] VOD-Post für Account %s nicht aktualisierbar: %s", account["id"], exc)
+    await _manager_call(StreamAccountManager.update_account, account["id"], {
+        "recording_url": recording_url,
+        "recording_checked_at": updated["recording_checked_at"],
+    })

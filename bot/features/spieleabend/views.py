@@ -7,12 +7,14 @@ logger = get_logger("spieleabend.views")
 
 
 class SetupSpielabendView(discord.ui.View):
-    def __init__(self, guild_id: int):
+    def __init__(self, guild_id: int, current_config: dict | None = None):
         super().__init__(timeout=None)
         self.guild_id = guild_id
-        self.ping_role = None
-        self.channel = None
-        self.delete_roles = []
+        cfg = current_config or {}
+        self.ping_role = cfg.get("ping_role_id") or None
+        self.channel = cfg.get("channel_id") or None
+        raw_delete_roles = cfg.get("delete_role_ids") or ""
+        self.delete_roles = raw_delete_roles if isinstance(raw_delete_roles, list) else [r.strip() for r in str(raw_delete_roles).split(",") if r.strip()]
 
         ping_role_select = discord.ui.RoleSelect(
             placeholder="Wähle die Rolle die gepingt werden soll",
@@ -31,14 +33,14 @@ class SetupSpielabendView(discord.ui.View):
 
         delete_role_select = discord.ui.RoleSelect(
             placeholder="Wähle Rollen die Spieleabende löschen dürfen",
-            min_values=1, max_values=10,
+            min_values=0, max_values=10,
         )
         delete_role_select.callback = self.delete_roles_callback
         self.add_item(delete_role_select)
 
         self.save_button = discord.ui.Button(
             label="Speichern", style=discord.ButtonStyle.success,
-            emoji="💾", disabled=True
+            emoji="💾", disabled=not (self.ping_role and self.channel)
         )
         self.save_button.callback = self.save_callback
         self.add_item(self.save_button)
@@ -56,7 +58,7 @@ class SetupSpielabendView(discord.ui.View):
         await self.update_status(interaction)
 
     async def update_status(self, interaction: discord.Interaction):
-        if self.ping_role and self.channel and self.delete_roles:
+        if self.ping_role and self.channel:
             self.save_button.disabled = False
         embed = interaction.message.embeds[0]
         embed.clear_fields()

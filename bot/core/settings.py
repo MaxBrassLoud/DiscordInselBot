@@ -3,6 +3,20 @@ from bot.core.supabase_client import get_supabase
 
 CACHE_TTL = 5 * 60  # 5 Minuten
 
+# The original schema still has three non-null legacy columns from the game
+# night feature.  Every feature may be configured first, so a welcome, media
+# or moderation setup must be able to create a settings row on its own.
+SETTINGS_INSERT_DEFAULTS = {
+    "ping_role_id": "",
+    "channel_id": "",
+    "delete_role_ids": "",
+}
+
+
+def build_settings_insert(guild_id: str, data: dict) -> dict:
+    """Build a complete first settings record without overwriting user data."""
+    return {"guild_id": str(guild_id), **SETTINGS_INSERT_DEFAULTS, **data}
+
 
 class SettingsCache:
     def __init__(self):
@@ -46,7 +60,7 @@ async def upsert_settings(guild_id: str, data: dict):
     if existing.data:
         supabase.table("settings").update(full_data).eq("guild_id", str(guild_id)).execute()
     else:
-        supabase.table("settings").insert(full_data).execute()
+        supabase.table("settings").insert(build_settings_insert(guild_id, data)).execute()
     _settings_cache.invalidate(str(guild_id))
 
 

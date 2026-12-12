@@ -112,6 +112,10 @@ class EventsCog(commands.Cog):
         view    = SetupEventView(interaction.guild_id, current)
         await interaction.response.send_message(embed=view._build_embed(), view=view, ephemeral=True)
 
+    @event.command(name="bearbeiten", description="Bearbeite die Einstellungen des Event-Systems")
+    async def event_bearbeiten(self, interaction: discord.Interaction):
+        await self.setup_event.callback(self, interaction)
+
     @event.command(name="erstellen", description="Erstelle ein neues Event")
     async def event_erstellen(self, interaction: discord.Interaction):
         if not await has_event_rights(interaction, self.bot):

@@ -111,10 +111,10 @@ def _set_birthday_channel_id(server_id: str, channel_id: str):
         sb.table("settings").update({"birthday_channel_id": channel_id})\
           .eq("guild_id", server_id).execute()
     else:
-        sb.table("settings").insert({
-            "guild_id": server_id,
+        from bot.core.settings import build_settings_insert
+        sb.table("settings").insert(build_settings_insert(server_id, {
             "birthday_channel_id": channel_id,
-        }).execute()
+        })).execute()
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -478,6 +478,11 @@ class BirthdaysCog(commands.Cog):
             f"✅ Geburtstagsnachrichten werden ab jetzt in {kanal.mention} gepostet! 🎂",
             ephemeral=True,
         )
+
+    @geburtstag.command(name="bearbeiten", description="[Admin] Ändere den Kanal für Geburtstagsnachrichten")
+    @app_commands.describe(kanal="Der neue Kanal für Geburtstagswünsche")
+    async def cmd_bearbeiten(self, interaction: discord.Interaction, kanal: discord.TextChannel):
+        await self.cmd_setup.callback(self, interaction, kanal)
 
 
 async def setup(bot: commands.Bot):

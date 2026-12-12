@@ -132,10 +132,7 @@
 <div class="page-content">
   <div class="page-hero">
     <div class="page-hero-title">⚙️ System Setup</div>
-    <div class="page-hero-sub">Konfiguriere alle Bot-Systeme direkt im Browser – kein Discord-Command nötig.<br>
-      <span style="color:var(--orange);font-size:0.78rem;">⚠️ Nur Server auf denen du <strong>Administrator-Rechte</strong> hast werden angezeigt.</span><br>
-      <a href="/api/debug/servers" target="_blank" style="color:var(--text3);font-size:0.72rem;">🔧 Debug: Server-Zustand anzeigen</a>
-    </div>
+    <div class="page-hero-sub">Ein Ort zum Einrichten <em>und</em> Bearbeiten aller Bot-Features. Wähle einen Server; jede Karte zeigt sofort, ob sie bereits konfiguriert ist.</div>
   </div>
 
   <div class="server-selector">
@@ -153,10 +150,8 @@
   </div>
 
   <div id="setupContent" style="display:none;">
-    <div class="section-divider">Web-Setup (5 Module)</div>
+    <div class="section-divider">Alle Features</div>
     <div class="setup-grid" id="setupGrid"></div>
-    <div class="section-divider" style="margin-top:32px;">Discord-Setup (8 Module)</div>
-    <div class="setup-grid" id="setupGridDiscord"></div>
   </div>
 </div>
 
@@ -188,9 +183,12 @@ async function loadServers() {
     sel.innerHTML = '<option value="">-- Server auswählen --</option>' +
       d.servers.map(s => `<option value="${esc(s.server_id)}">${esc(s.name)}</option>`).join('');
 
-    if (d.servers.length === 1) {
-      sel.value = d.servers[0].server_id;
-      onServerChange(d.servers[0].server_id);
+    const requestedServer = new URLSearchParams(window.location.search).get('server_id');
+    const selected = d.servers.find(s => s.server_id === requestedServer) ||
+      (d.servers.length === 1 ? d.servers[0] : null);
+    if (selected) {
+      sel.value = selected.server_id;
+      onServerChange(selected.server_id);
     }
   } catch(e) {
     sel.innerHTML = '<option value="">Fehler beim Laden</option>';
@@ -198,7 +196,7 @@ async function loadServers() {
   }
 }
 
-function onServerChange(sid) {
+async function onServerChange(sid) {
   _serverId = sid;
   const content = document.getElementById('setupContent');
   const notice  = document.getElementById('noAdminNotice');
@@ -210,145 +208,42 @@ function onServerChange(sid) {
 
   notice.style.display  = 'none';
   content.style.display = '';
-  renderSetupGrid(sid);
+  document.getElementById('setupGrid').innerHTML = '<div class="setup-card"><div class="setup-card-desc">Status wird geladen…</div></div>';
+  let statuses = {};
+  try {
+    const r = await fetch(`/api/setup/status/${encodeURIComponent(sid)}`);
+    if (r.ok) statuses = (await r.json()).statuses || {};
+  } catch (e) { console.warn('Setup-Status konnte nicht geladen werden', e); }
+  if (_serverId === sid) renderSetupGrid(sid, statuses);
 }
 
-function renderSetupGrid(sid) {
-  // Web-Setup Karten (verfügbar)
-  document.getElementById('setupGrid').innerHTML = `
-    <a href="/dashboard/setup/tickets?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🎫</div>
-      <div class="setup-card-title">Ticket-System</div>
-      <div class="setup-card-desc">
-        Module konfigurieren, Kanäle & Kategorien festlegen,
-        Panel in Channel senden. Schritt-für-Schritt geführt.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
+const FEATURES = [
+  ['tickets','🎫','Ticket-System','Module, Kanäle, Kategorien und das Panel verwalten.','tickets'],
+  ['applications','📋','Bewerbungs-System','Panel, Rollen, Texte und Cooldown konfigurieren.','applications'],
+  ['welcomer','👋','Willkommens-Nachrichten','Willkommen und Abschied gezielt aktivieren.','welcomer'],
+  ['media','📷','Medien-Weiterleitung','Medienkanal und einzelne Weiterleitungen steuern.','media'],
+  ['voice','🎙️','Voice Channel Creator','Automatische Voice-Kanäle konfigurieren.','voice'],
+  ['moderation','🛡️','Moderation','Log-Kanal für Moderationsaktionen festlegen.','moderation'],
+  ['spieleabend','🎮','Spieleabende','Ping-Rolle, Kanal und Lösch-Rollen verwalten.','spieleabend'],
+  ['events','📅','Event-System','Ankündigungs-Kanal und berechtigte Rollen festlegen.','events'],
+  ['rollen','🏷️','Rollenvergabe','Selbstvergebbare Rollen-Module erstellen.','rollen'],
+  ['level','⭐','Level-System','XP-System und Level-Update-Kanal konfigurieren.','level'],
+  ['streamnotifications','📺','Stream-Benachrichtigungen','Accounts und Benachrichtigungs-Kanal verwalten.','streamnotifications'],
+  ['geburtstage','🎂','Geburtstage','Kanal für automatische Glückwünsche auswählen.','geburtstage'],
+  ['webdashboard','🌐','Web-Dashboard','WebAdmin-Rollen für Tickets und Bewerbungen vergeben.','webdashboard'],
+];
 
-    <a href="/dashboard/setup/applications?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">📋</div>
-      <div class="setup-card-title">Bewerbungs-System</div>
-      <div class="setup-card-desc">
-        Panel-Kanal, Rollen, Texte und Cooldown konfigurieren.
-        Bewerber-Flow von Einreichung bis Entscheidung einrichten.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/welcomer?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">👋</div>
-      <div class="setup-card-title">Willkommens-Nachrichten</div>
-      <div class="setup-card-desc">
-        Willkommens- und Abschieds-Kanal konfigurieren.
-        Einzeln an- und abschaltbar.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/media?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">📷</div>
-      <div class="setup-card-title">Medien-Weiterleitung</div>
-      <div class="setup-card-desc">
-        Bilder, Videos, YouTube- und Twitch-Links automatisch in
-        einen Medienkanal weiterleiten. Jede Funktion einzeln steuerbar.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/voice?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🎙️</div>
-      <div class="setup-card-title">Voice Channel Creator</div>
-      <div class="setup-card-desc">
-        Automatische Voice-Kanäle on demand. Benutzer erstellen
-        eigene Kanäle, die sich selbst löschen wenn sie leer sind.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-  `;
-
-  // Discord-Setup Karten (jetzt alle als Web-Setup verfügbar)
-  document.getElementById('setupGridDiscord').innerHTML = `
-    <a href="/dashboard/setup/moderation?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🛡️</div>
-      <div class="setup-card-title">Moderation</div>
-      <div class="setup-card-desc">
-        Moderations-Log-Kanal einrichten. Timeout, Warn und
-        Log-System konfigurieren.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/spieleabend?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🎮</div>
-      <div class="setup-card-title">Spieleabende</div>
-      <div class="setup-card-desc">
-        Ping-Rolle, Kanal und Lösch-Rollen konfigurieren.
-        Spieleabende mit Erinnerungen erstellen.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/events?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">📅</div>
-      <div class="setup-card-title">Event-System</div>
-      <div class="setup-card-desc">
-        Ankündigungs-Kanal und berechtigte Rollen festlegen.
-        Events mit Live-Status verwalten.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/rollen?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🏷️</div>
-      <div class="setup-card-title">Rollenvergabe</div>
-      <div class="setup-card-desc">
-        Module mit Rollen erstellen. Mitglieder holen sich
-        Rollen selbst über Buttons.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/level?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">⭐</div>
-      <div class="setup-card-title">Level-System</div>
-      <div class="setup-card-desc">
-        XP-System konfigurieren, Level-Update-Kanal und
-        Leaderboard einrichten.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/streamnotifications?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">📺</div>
-      <div class="setup-card-title">Stream-Benachrichtigungen</div>
-      <div class="setup-card-desc">
-        YouTube & Twitch Accounts registrieren. Benachrichtigungen
-        bei neuen Streams/Videos senden.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/geburtstage?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🎂</div>
-      <div class="setup-card-title">Geburtstage</div>
-      <div class="setup-card-desc">
-        Geburtstags-Kanal konfigurieren. Automatische
-        Glückwünsche für Mitglieder.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-
-    <a href="/dashboard/setup/webdashboard?server_id=${esc(sid)}" class="setup-card">
-      <div class="setup-card-icon">🌐</div>
-      <div class="setup-card-title">Web-Dashboard</div>
-      <div class="setup-card-desc">
-        WebAdmin-Rollen für Dashboard-Zugriff auf Tickets
-        und Bewerbungen konfigurieren.
-      </div>
-      <span class="setup-card-status status-ok">● Verfügbar</span>
-    </a>
-  `;
+function renderSetupGrid(sid, statuses) {
+  document.getElementById('setupGrid').innerHTML = FEATURES.map(([key, icon, title, description, path]) => {
+    const configured = Boolean(statuses[key]);
+    const state = configured ? '✓ Eingerichtet · bearbeiten' : '○ Noch nicht eingerichtet';
+    return `<a href="/dashboard/setup/${path}?server_id=${encodeURIComponent(sid)}" class="setup-card">
+      <div class="setup-card-icon">${icon}</div>
+      <div class="setup-card-title">${title}</div>
+      <div class="setup-card-desc">${description}</div>
+      <span class="setup-card-status ${configured ? 'status-ok' : 'status-none'}">${state}</span>
+    </a>`;
+  }).join('');
 }
 
 function esc(s) {
