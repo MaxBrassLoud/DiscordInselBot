@@ -45,6 +45,30 @@ from bot.core.supabase_client import (
 # Konfiguration
 # ══════════════════════════════════════════════════════════════════════════════
 
+_LOOPBACK_WEB_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
+
+
+def _resolve_web_base_url() -> str:
+    """Return the public dashboard URL, with a safe Render production fallback.
+
+    ``WEB_BASE_URL`` stays authoritative for local development and every
+    non-Render deployment.  Render exposes the canonical public URL as
+    ``RENDER_EXTERNAL_URL``.  If a production Render service accidentally
+    retains a loopback ``WEB_BASE_URL`` (for example ``localhost:3000``), use
+    Render's public URL instead so OAuth can never send a user back to a local
+    browser address.
+    """
+    configured_url = os.getenv("WEB_BASE_URL", "").strip().rstrip("/")
+    render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+
+    configured_host = urlsplit(configured_url).hostname if configured_url else None
+    if render_url and configured_host in _LOOPBACK_WEB_HOSTS:
+        return render_url
+    return configured_url or render_url or "http://localhost:5000"
+
+
+WEB_BASE_URL = _resolve_web_base_url()
+
 app = Flask(__name__)
 
 _bot_instance = None
@@ -96,7 +120,7 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=timedelta(days=_session_days),
     # Local HTTP development must keep working; production HTTPS cookies are
     # never sent over an unencrypted connection.
-    SESSION_COOKIE_SECURE=os.getenv("WEB_BASE_URL", "").startswith("https://"),
+    SESSION_COOKIE_SECURE=WEB_BASE_URL.startswith("https://"),
 )
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -224,7 +248,19 @@ def _bind_supabase_rls_context():
                 return jsonify({"error": "Supabase-Sitzung fehlt"}), 401
             return redirect(url_for("login"))
         return
-    access_token = _rls_access_token_for_session(session_id, user)
+    try:
+        access_token = _rls_access_token_for_session(session_id, user)
+    except DashboardRlsTokenUnavailable as exc:
+        log.warning("[auth] Dashboard-Sitzung bleibt erhalten, RLS-Zugriff ist derzeit nicht möglich: %s", exc)
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Sitzung kann derzeit nicht sicher wiederhergestellt werden"}), 503
+        return render_template(
+            "error.html",
+            code=503,
+            title="Sitzung vorübergehend nicht verfügbar",
+            icon="⏳",
+            msg="Die sichere Sitzung kann derzeit nicht wiederhergestellt werden. Bitte später erneut versuchen.",
+        ), 503
     if not access_token:
         if DASHBOARD_AUTH_MODE == "supabase":
             _revoke_dashboard_session(session_id)
@@ -255,7 +291,6 @@ DISCORD_API   = "https://discord.com/api/v10"
 CLIENT_ID     = os.getenv("DISCORD_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
 BOT_TOKEN     = os.getenv("DISCORD_TOKEN", "")
-WEB_BASE_URL  = os.getenv("WEB_BASE_URL", "http://localhost:5000").rstrip("/")
 # MBL is kept as a backwards-compatible name.  Prefer the explicit name in
 # deployments so it is clear that this is a Discord snowflake, not a username.
 MBL_ID        = os.getenv("MBL_DISCORD_ID", "").strip() or os.getenv("MBL", "").strip()
@@ -471,6 +506,16 @@ def _dashboard_session_is_active(session_id: str, user_id: str) -> bool | None:
         return None
 
 
+class DashboardRlsTokenUnavailable(RuntimeError):
+    """The server cannot currently recover a valid user JWT for RLS.
+
+    This is deliberately distinct from a revoked or unknown dashboard session.
+    A lost Fernet key, a temporary Auth outage, or a token-refresh race must
+    never silently revoke the user's server-side session and force a login
+    loop. Callers return a fail-closed 503 instead.
+    """
+
+
 def _rls_access_token_for_session(session_id: str, user: dict) -> str | None:
     """Load or refresh an encrypted Supabase Auth token for this browser."""
     if not user.get("auth_user_id"):
@@ -491,25 +536,33 @@ def _rls_access_token_for_session(session_id: str, user: dict) -> str | None:
             return None
 
         access_token = _decrypt_session_token(record.get("supabase_access_token"))
+        if not access_token:
+            # The database session is still valid and its encrypted access
+            # token has not expired. A failure here points to an encryption
+            # key mismatch between web instances/deployments, not a user
+            # logout. Preserve the browser session and fail closed instead.
+            raise DashboardRlsTokenUnavailable("Gespeichertes Access-Token ist nicht entschlüsselbar.")
         expires_raw = record.get("supabase_access_token_expires_at")
-        if access_token and expires_raw:
+        if expires_raw:
             expires = datetime.fromisoformat(str(expires_raw).replace("Z", "+00:00"))
             if expires > _utc_now() + timedelta(seconds=90):
                 return access_token
 
         refresh_token = _decrypt_session_token(record.get("supabase_refresh_token"))
         if not refresh_token:
-            return None
+            raise DashboardRlsTokenUnavailable("Gespeichertes Refresh-Token ist nicht entschlüsselbar.")
         refreshed = _new_public_auth_client().auth.refresh_session(refresh_token)
         if not refreshed.session:
-            return None
+            raise DashboardRlsTokenUnavailable("Supabase hat beim Erneuern keine Sitzung zurückgegeben.")
         service_sb("dashboard_sessions").update(
             _supabase_session_fields(refreshed.session)
         ).eq("id", session_id).execute()
         return refreshed.session.access_token
+    except DashboardRlsTokenUnavailable:
+        raise
     except Exception as exc:
         log.warning("[auth] Supabase-Auth-Sitzung konnte nicht erneuert werden: %s", exc)
-        return None
+        raise DashboardRlsTokenUnavailable("Supabase-Auth-Sitzung konnte nicht erneuert werden.") from exc
 
 
 def _touch_dashboard_session(session_id: str, user_id: str) -> None:

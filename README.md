@@ -35,9 +35,32 @@ Variablen sind erforderlich:
 - `DASHBOARD_TOKEN_ENCRYPTION_KEY` – ein Fernet-Key zum verschlüsselten
   Ablegen der kurzlebigen Supabase-Sitzungstoken. Erzeugen mit
   `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+  Dieser Wert muss in Render dauerhaft unverändert bleiben und bei mehreren
+  Instanzen exakt identisch sein; er darf nicht bei jedem Deployment neu
+  erzeugt werden.
 - `FLASK_SECRET_KEY` (mindestens 32 Zeichen)
-- `WEB_BASE_URL` (für HTTPS-Produktivbetrieb; aktiviert Secure-Cookies)
+- `WEB_BASE_URL` (für HTTPS-Produktivbetrieb; aktiviert Secure-Cookies). Für
+  Render lautet der Wert hier konkret
+  `https://discordinselbot.onrender.com` – ohne abschließenden Slash.
 - optional `DASHBOARD_SESSION_DAYS` (Standard: `14`)
+
+### Render und Supabase Auth
+
+In **Render** muss `WEB_BASE_URL=https://discordinselbot.onrender.com` gesetzt
+sein. Das Dashboard verwendet auf Render zusätzlich `RENDER_EXTERNAL_URL` als
+sicheren Fallback, falls versehentlich eine Loopback-Adresse wie
+`http://localhost:3000` konfiguriert wurde.
+
+In Supabase unter **Authentication → URL Configuration** müssen diese Werte
+hinterlegt sein:
+
+- **Site URL:** `https://discordinselbot.onrender.com`
+- **Redirect URLs:** `https://discordinselbot.onrender.com/auth/callback`
+
+Für die lokale Entwicklung kann zusätzlich
+`http://localhost:7777/auth/callback` eingetragen bleiben. Die Callback-URL
+in der Discord-Developer-Anwendung bleibt dagegen die Supabase-URL
+`https://<project-ref>.supabase.co/auth/v1/callback`.
 
 `DASHBOARD_AUTH_MODE=supabase` ist der Standard und aktiviert die RLS-
 gebundene Anmeldung. Nur für einen zeitlich begrenzten Umzug kann
