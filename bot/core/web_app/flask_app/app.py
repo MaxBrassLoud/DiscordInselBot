@@ -615,6 +615,9 @@ _cache_lock    = threading.RLock()
 _member_cache: dict[str, dict] = {}
 _guild_cache:  dict[str, dict] = {}
 _perm_cache:   dict[str, dict] = {}
+# Responses which are safe to reuse between dashboard requests.  Keeping this
+# separate from the view-level caches means setup routes also benefit from it.
+_discord_response_cache: dict[str, dict] = {}
 _MISS = object()
 
 def _cget(store: dict, key: str, ttl: int):
@@ -635,38 +638,138 @@ def _cset(store: dict, key: str, data):
 
 _http = requests.Session()
 
+# Dashboard requests are handled by several Flask threads while Discord applies
+# a rate limit to the bot token as a whole.  Serialising the comparatively rare
+# cache misses prevents a burst of otherwise independent page requests from
+# immediately producing several 429 responses.  Identical in-flight requests
+# share their result rather than issuing duplicate REST calls.
+_discord_rest_lock = threading.RLock()
+_discord_inflight_lock = threading.RLock()
+_discord_inflight: dict[str, dict] = {}
+_discord_rate_limit_until = 0.0
+_DISCORD_MAX_RETRIES = 3
+
+
+def _discord_cache_ttl(path: str) -> int:
+    """Return a TTL only for stable Discord resources.
+
+    Search results and collection endpoints stay uncached because their output
+    is request-specific or paginated.  Guild, role and individual member data
+    change infrequently and are used repeatedly by the dashboard.
+    """
+    route = path.partition("?")[0]
+    parts = route.strip("/").split("/")
+    if route == "/users/@me":
+        return GUILD_CACHE_TTL
+    if route == "/users/@me/guilds":
+        return GUILD_CACHE_TTL
+    if len(parts) == 2 and parts[0] == "guilds":
+        return GUILD_CACHE_TTL
+    if len(parts) == 3 and parts[0] == "guilds" and parts[2] == "roles":
+        return GUILD_CACHE_TTL
+    if len(parts) == 4 and parts[0] == "guilds" and parts[2] == "members":
+        return MEMBER_CACHE_TTL
+    return 0
+
+
+def _discord_retry_after(response: requests.Response) -> float:
+    """Read Discord's retry delay defensively, including proxy responses."""
+    try:
+        value = (response.json() or {}).get("retry_after")
+    except (ValueError, requests.JSONDecodeError):
+        value = None
+    if value is None:
+        value = response.headers.get("Retry-After", 1.0)
+    try:
+        # A small safety margin avoids hitting the same bucket at its boundary.
+        return max(0.05, float(value) + 0.05)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def _perform_discord_get(path: str):
+    """Execute one bot request while honouring a token-wide 429 cooldown."""
+    global _discord_rate_limit_until
+
+    with _discord_rest_lock:
+        response = None
+        for attempt in range(_DISCORD_MAX_RETRIES):
+            remaining = _discord_rate_limit_until - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
+
+            response = _http.get(
+                f"{DISCORD_API}{path}",
+                headers={"Authorization": f"Bot {BOT_TOKEN}"},
+                timeout=5,
+            )
+            if response.status_code != 429:
+                return response
+
+            wait = _discord_retry_after(response)
+            _discord_rate_limit_until = time.monotonic() + wait
+            log.warning(
+                "[bot_get] Rate Limited – warte %.3fs für %s (Versuch %s/%s)",
+                wait,
+                path,
+                attempt + 1,
+                _DISCORD_MAX_RETRIES,
+            )
+        return response
+
 def _bot_get(path: str) -> dict | list | None:
     if not BOT_TOKEN:
         log.warning(f"[bot_get] BOT_TOKEN fehlt – überspringe {path}")
         return None
+
+    ttl = _discord_cache_ttl(path)
+    if ttl:
+        hit = _cget(_discord_response_cache, path, ttl)
+        if hit is not _MISS:
+            return hit
+
+    # Only one thread should fetch a particular Discord resource at a time.
+    # Followers reuse the leader's response (also when it was a 404) so page
+    # reloads cannot cause a thundering herd after a cache expiry.
+    with _discord_inflight_lock:
+        request_state = _discord_inflight.get(path)
+        if request_state is None:
+            request_state = {"event": threading.Event(), "result": _MISS}
+            _discord_inflight[path] = request_state
+            is_leader = True
+        else:
+            is_leader = False
+
+    if not is_leader:
+        request_state["event"].wait(timeout=15)
+        result = request_state["result"]
+        return None if result is _MISS else result
+
     try:
-        r = _http.get(f"{DISCORD_API}{path}",
-                      headers={"Authorization": f"Bot {BOT_TOKEN}"}, timeout=5)
-        if r.status_code == 429:
-            # Rate Limited – warten und nochmal versuchen
-            data = r.json()
-            wait = data.get("retry_after", 1.0)
-            log.warning(f"[bot_get] Rate Limited – warte {wait}s für {path}")
-            import time
-            time.sleep(wait)
-            r = _http.get(f"{DISCORD_API}{path}",
-                          headers={"Authorization": f"Bot {BOT_TOKEN}"}, timeout=5)
+        r = _perform_discord_get(path)
+        data: dict | list | None = None
         if r.status_code == 404:
-            # Guild nicht gefunden – zur Invalid-Liste hinzufügen
-            if "/guilds/" in path and "/members/" in path:
-                parts = path.split("/guilds/")
-                if len(parts) > 1:
-                    guild_id = parts[1].split("/")[0]
-                    _invalid_guilds.add(guild_id)
-                    log.debug(f"[bot_get] Guild {guild_id} nicht gefunden – zur Invalid-Liste hinzugefügt")
-            return None
-        if not r.ok:
+            # A member 404 means that *member* may have left; it must never
+            # invalidate the whole guild.  Guild metadata is negatively cached
+            # by _cached_guild(), where a guild-specific 404 is unambiguous.
+            data = None
+        elif not r.ok:
             log.warning(f"[bot_get] {path} -> {r.status_code}: {r.text[:200]}")
-            return None
-        return r.json()
+        else:
+            data = r.json()
+
+        if ttl and (r.ok or r.status_code == 404):
+            _cset(_discord_response_cache, path, data)
+        request_state["result"] = data
+        return data
     except Exception as e:
         log.error(f"[bot_get] {path} -> Exception: {e}")
+        request_state["result"] = None
         return None
+    finally:
+        with _discord_inflight_lock:
+            _discord_inflight.pop(path, None)
+            request_state["event"].set()
 
 def _discord_post(path: str, data: dict) -> dict | None:
     try:
@@ -776,19 +879,10 @@ def _cached_guild(guild_id: str) -> dict | None:
     if hit is not _MISS:
         return hit
     try:
-        r = _http.get(f"{DISCORD_API}/guilds/{guild_id}",
-                      headers={"Authorization": f"Bot {BOT_TOKEN}"}, timeout=5)
-        if r.status_code == 404:
-            # Guild existiert nicht für diesen Bot – in Invalid-Liste setzen
-            _invalid_guilds.add(guild_id)
-            log.debug(f"[guild] Guild {guild_id} nicht gefunden (404) – zur Invalid-Liste hinzugefügt")
-            return _cset(_guild_cache, guild_id, None)
-        if r.ok:
-            data = r.json()
-            _cset(_guild_cache, guild_id, data)
-            return data
-        log.warning(f"[guild] Guild {guild_id} -> {r.status_code}")
-        return None
+        # Go through _bot_get so this request shares the token-wide cooldown,
+        # in-flight coalescing and REST response cache with every other route.
+        data = _bot_get(f"/guilds/{guild_id}")
+        return _cset(_guild_cache, guild_id, data)
     except Exception as e:
         log.error(f"[guild] Fehler beim Laden von Guild {guild_id}: {e}")
         return None
@@ -832,10 +926,12 @@ def _load_all_server_ids() -> list[str]:
         ids.add(guild_id)
         _cset(_guild_cache, guild_id, guild)
 
-    # 2. REST fallback for deployments where Flask starts before discord.py.
+    # 2. REST fallback only while the bot gateway is unavailable.  Calling the
+    # endpoint after the gateway already supplied its guilds was the largest
+    # source of avoidable dashboard traffic and 429 responses.
     # Discord may reject this endpoint for a bot token, so it is deliberately
     # not the only source of truth.
-    if BOT_TOKEN:
+    if not runtime_guilds and BOT_TOKEN:
         try:
             guilds = _bot_get("/users/@me/guilds")
             if isinstance(guilds, list):
@@ -849,7 +945,7 @@ def _load_all_server_ids() -> list[str]:
                 log.warning(f"[db] Bot-Guilds API lieferte keine Liste: {type(guilds)}")
         except Exception as e:
             log.error(f"[db] Bot-Guilds laden fehlgeschlagen: {e}")
-    else:
+    elif not BOT_TOKEN:
         log.warning("[db] BOT_TOKEN fehlt – kann Guilds nicht von Discord laden")
 
     # 2. DB-Tabellen durchsuchen – aber nur Server die der Bot kennt
@@ -978,7 +1074,9 @@ def _build_server_roles(uid: str) -> dict[str, list[str]]:
             if guild is None:
                 log.debug(f"[auth] Überspringe Server {sid} – Bot ist nicht auf diesem Server")
                 continue
-            member = _bot_get(f"/guilds/{sid}/members/{uid}")
+            # Reuse the member cache for login, role refresh and setup-page
+            # authorization instead of requesting the same member repeatedly.
+            member = _cached_member(sid, uid)
             if member and isinstance(member.get("roles"), list):
                 roles = [str(r) for r in member["roles"]]
                 result[sid] = roles

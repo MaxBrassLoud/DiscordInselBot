@@ -576,8 +576,9 @@ def _get_all_known_server_ids():
         except Exception as exc:
             log.debug(f"[setup] Gateway-Guilds nicht verfügbar: {exc}")
 
-        # 2. REST fallback for standalone setup usage before the bot is ready.
-        if BOT_TOKEN:
+        # 2. REST fallback only before the gateway has supplied guilds.  The
+        # dashboard's normal bot process already has this data in memory.
+        if not bot_guild_ids and BOT_TOKEN:
             try:
                 import requests as req_lib
                 r = req_lib.get(

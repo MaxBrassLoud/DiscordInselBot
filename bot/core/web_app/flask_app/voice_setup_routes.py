@@ -117,6 +117,8 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
 
             # ── Berechtigungen für den neuen Erstell-Kanal aufbauen ───────────
             # @everyone darf sehen + beitreten, aber nicht sprechen
+            bot_user = _bot_get("/users/@me") or {}
+            bot_user_id = str(bot_user.get("id") or "")
             overwrites = [
                 {
                     "id":    server_id,   # @everyone
@@ -125,7 +127,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                     "deny":  str(0x200000),  # SPEAK
                 },
                 {
-                    "id":    _get_bot_user_id(headers),
+                    "id":    bot_user_id,
                     "type":  1,           # member
                     "allow": str(0x100400 | 0x10000000 | 0x400),  # VIEW + CONNECT + MOVE + MANAGE_CHANNELS
                     "deny":  "0",
@@ -262,7 +264,10 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                 return jsonify({"permissions": {}, "error": "Guild nicht gefunden"}), 404
 
             # Bot-Member-Daten laden
-            bot_user_id = _get_bot_user_id({"Authorization": f"Bot {BOT_TOKEN}"})
+            # _bot_get caches the bot identity, shares the global Discord
+            # cooldown and coalesces parallel permission-page requests.
+            bot_user = _bot_get("/users/@me") or {}
+            bot_user_id = str(bot_user.get("id") or "")
             member_data = _bot_get(f"/guilds/{server_id}/members/{bot_user_id}")
             if not member_data:
                 return jsonify({"permissions": {}}), 200
@@ -329,20 +334,3 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             return jsonify({"channels": result})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
-
-
-# ── Helper ─────────────────────────────────────────────────────────────────────
-
-def _get_bot_user_id(headers: dict) -> str:
-    """Holt die Bot-User-ID über die Discord-API (@me)."""
-    try:
-        r = req_lib.get(
-            f"{DISCORD_API}/users/@me",
-            headers=headers,
-            timeout=5,
-        )
-        if r.ok:
-            return r.json().get("id", "")
-    except Exception:
-        pass
-    return ""
