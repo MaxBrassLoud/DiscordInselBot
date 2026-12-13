@@ -1,4 +1,6 @@
 import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
@@ -9,6 +11,8 @@ from bot.features.stream_notifications.cog import (
 )
 from bot.features.stream_notifications.detector import StreamDetector
 from bot.features.stream_notifications.manager import initial_invitation_status
+from bot.features.stream_notifications.manager import StreamAccountManager
+from bot.features.stream_notifications import service
 from bot.features.stream_notifications.service import _live_embed, _offline_embed
 
 
@@ -90,6 +94,97 @@ class StreamNotifierStateTests(unittest.TestCase):
         self.assertTrue(any(field.name == "Aktuelle Zuschauer" for field in live.fields))
         self.assertEqual(offline.colour.value, discord.Color.dark_grey().value)
         self.assertTrue(any(field.name == "Aufzeichnung" for field in offline.fields))
+
+
+class StreamNotifierLiveMessageLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.account = {
+            "id": 17,
+            "guild_id": "42",
+            "platform": "twitch",
+            "account_id": "example",
+            "account_name": "Example",
+            "stream_url": "https://www.twitch.tv/example",
+            "alert_enabled": True,
+        }
+        self.status = SimpleNamespace(
+            url="https://www.twitch.tv/example",
+            title="Test stream",
+            viewer_count=42,
+            thumbnail=None,
+        )
+
+    async def test_live_transition_claims_before_sending_and_persists_message_ids(self):
+        events = []
+        updates = []
+        guild = MagicMock()
+        channel = MagicMock()
+        guild.get_channel.return_value = channel
+        message = SimpleNamespace(id=1234, channel=SimpleNamespace(id=5678))
+
+        async def manager_call(method, *args, **kwargs):
+            if method is StreamAccountManager.claim_live_transition:
+                events.append("claim")
+                return True
+            self.assertIs(method, StreamAccountManager.update_account)
+            events.append("save")
+            updates.append(args[1])
+            return True
+
+        async def send_live_alert(*args, **kwargs):
+            events.append("send")
+            return message
+
+        with (
+            patch.object(service, "_manager_call", new=manager_call),
+            patch.object(service, "_guild_and_member", return_value=(guild, None)),
+            patch.object(service, "_get_config", new=AsyncMock(return_value={"enabled": True, "channel_id": "9"})),
+            patch.object(service, "_send_live_alert", new=send_live_alert),
+        ):
+            await service.handle_live_transition(MagicMock(), self.account, self.status)
+
+        self.assertEqual(events, ["claim", "send", "save"])
+        self.assertEqual(updates[0]["live_message_id"], "1234")
+        self.assertEqual(updates[0]["live_message_channel_id"], "5678")
+
+    async def test_rejected_transition_never_sends_a_second_live_message(self):
+        send_live_alert = AsyncMock()
+
+        async def manager_call(method, *args, **kwargs):
+            self.assertIs(method, StreamAccountManager.claim_live_transition)
+            return False
+
+        with (
+            patch.object(service, "_manager_call", new=manager_call),
+            patch.object(service, "_send_live_alert", new=send_live_alert),
+        ):
+            await service.handle_live_transition(MagicMock(), self.account, self.status)
+
+        send_live_alert.assert_not_awaited()
+
+    async def test_offline_transition_clears_the_live_message_reference(self):
+        updates = []
+        offline_account = {
+            **self.account,
+            "live_message_id": "1234",
+            "live_message_channel_id": "5678",
+            "live_since": "2026-01-01T12:00:00+00:00",
+        }
+
+        async def manager_call(method, *args, **kwargs):
+            self.assertIs(method, StreamAccountManager.update_account)
+            updates.append(args[1])
+            return True
+
+        with (
+            patch.object(service, "_manager_call", new=manager_call),
+            patch.object(service, "_guild_and_member", return_value=(None, None)),
+            patch.object(service, "_fetch_live_message", new=AsyncMock(return_value=None)),
+        ):
+            await service.handle_offline_transition(MagicMock(), offline_account)
+
+        self.assertIsNone(updates[0]["live_message_id"])
+        self.assertIsNone(updates[0]["live_message_channel_id"])
 
 
 if __name__ == "__main__":

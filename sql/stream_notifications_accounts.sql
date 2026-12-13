@@ -83,6 +83,19 @@ UPDATE public.stream_notifications_accounts
 SET enabled = TRUE
 WHERE enabled IS NULL;
 
+-- ``is_live`` is used as the atomic offline -> live transition guard.  Older
+-- rows may contain NULL, which must be normalised before the notifier can
+-- reserve a transition with ``is_live = FALSE``.
+UPDATE public.stream_notifications_accounts
+SET is_live = FALSE
+WHERE is_live IS NULL;
+
+COMMENT ON COLUMN public.stream_notifications_accounts.live_message_id IS
+    'Discord-ID des aktuellen Live-Alerts. Wird beim Offline-Wechsel geleert.';
+
+COMMENT ON COLUMN public.stream_notifications_accounts.live_message_channel_id IS
+    'Discord-Kanal des aktuellen Live-Alerts. Wird beim Offline-Wechsel geleert.';
+
 -- Deprecated-Spalte kommentieren (bleibt aus Kompatibilität erhalten)
 COMMENT ON COLUMN public.stream_notifications_accounts.role_id IS
     'DEPRECATED (v1). Rollen werden über config.streamer_role_id + alert_enabled gesteuert.';

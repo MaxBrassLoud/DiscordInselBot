@@ -261,10 +261,22 @@ async def _send_live_alert(
 
 
 async def handle_live_transition(bot: discord.Client, account: dict[str, Any], live_status: Any) -> None:
-    """Start a single live post, grant the temporary role and persist its IDs."""
+    """Start one live post, then persist its reference for later edits.
+
+    The database transition is claimed before any Discord side effect.  A
+    second checker that observes the old account snapshot therefore cannot
+    create another message while the stream remains live.
+    """
     from .manager import StreamAccountManager, utcnow_iso
 
     started_at = utcnow_iso()
+    claimed = await _manager_call(
+        StreamAccountManager.claim_live_transition, account["id"], started_at
+    )
+    if not claimed:
+        logger.debug("[service] Live-Übergang für Account %s wurde bereits verarbeitet", account["id"])
+        return
+
     guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
     config = await _get_config(account["guild_id"])
     if guild and member:
@@ -281,7 +293,7 @@ async def handle_live_transition(bot: discord.Client, account: dict[str, Any], l
         elif channel_id:
             logger.warning("[service] Alert-Kanal %s in Guild %s nicht gefunden", channel_id, guild.id)
 
-    await _manager_call(StreamAccountManager.update_account, account["id"], {
+    saved = await _manager_call(StreamAccountManager.update_account, account["id"], {
         "is_live": True,
         "live_since": started_at,
         "live_role_given": bool(member and config.get("live_role_id")),
@@ -295,6 +307,10 @@ async def handle_live_transition(bot: discord.Client, account: dict[str, Any], l
         "recording_url": None,
         "recording_checked_at": None,
     })
+    if not saved:
+        # Do not retry the Discord send: that would create a duplicate alert.
+        # The account stays live and can be reconciled safely on a later check.
+        logger.error("[service] Live-Post-Referenz für Account %s konnte nicht gespeichert werden", account["id"])
 
 
 async def refresh_live_message(bot: discord.Client, account: dict[str, Any], live_status: Any) -> None:
@@ -365,6 +381,10 @@ async def handle_offline_transition(
         "is_live": False,
         "live_since": None,
         "live_role_given": False,
+        # Message references are valid only for the current live session.
+        # The post is edited above once, then the next stream starts fresh.
+        "live_message_id": None,
+        "live_message_channel_id": None,
         "stream_ended_at": ended_at,
         "recording_url": recording_url or account.get("recording_url"),
         "recording_checked_at": ended_at,

@@ -215,6 +215,36 @@ class StreamAccountManager:
             return False
 
     @staticmethod
+    def claim_live_transition(account_id: int, started_at: str) -> bool:
+        """Atomically reserve an offline -> live transition.
+
+        The Discord alert is sent only by the worker that successfully changes
+        ``is_live`` from false to true.  This prevents duplicate alerts when
+        two bot processes (or overlapping checks) see the same offline row.
+        The message reference is written immediately after Discord returns the
+        message ID.
+        """
+        try:
+            result = (
+                get_supabase()
+                .table("stream_notifications_accounts")
+                .update({
+                    "is_live": True,
+                    "live_since": started_at,
+                    "live_message_id": None,
+                    "live_message_channel_id": None,
+                })
+                .eq("id", int(account_id))
+                .eq("is_live", False)
+                .select("id")
+                .execute()
+            )
+            return bool(result.data)
+        except Exception as exc:
+            logger.error("[manager] Live-Übergang für Account %s reservieren: %s", account_id, exc)
+            return False
+
+    @staticmethod
     def delete_account(account_id: int) -> bool:
         try:
             get_supabase().table("stream_notifications_accounts").delete().eq(
