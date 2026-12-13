@@ -131,13 +131,19 @@
     <span class="nav-section-lbl">Navigation</span>
     <a href="/dashboard/tickets" class="nav-item"><span class="nav-icon">🎫</span> Tickets</a>
     <a href="/dashboard/applications" class="nav-item"><span class="nav-icon">📋</span> Bewerbungen</a>
+    {% if moderation_access %}<a href="/dashboard/moderation" class="nav-item"><span class="nav-icon">🛡️</span> Moderationslogs</a>{% endif %}
     <a href="/dashboard/user" class="nav-item active"><span class="nav-icon">👤</span> Nutzer</a>
     <a href="/dashboard/setup" class="nav-item"><span class="nav-icon">⚙️</span> System Setup</a>
+    {% if is_mbl %}
+    <span class="nav-section-lbl">Werkzeuge</span>
+    <a href="/dashboard/voting-manager" class="nav-item"><span class="nav-icon">📊</span> Abstimmungen</a>
+    <a href="/dashboard/voting-creator" class="nav-item"><span class="nav-icon">🗳️</span> Voting Creator</a>
+    {% endif %}
     <a href="/" class="nav-item"><span class="nav-icon">🏝️</span> Startseite</a>
   </nav>
   <div class="sidebar-footer">
     <div class="user-chip">
-      <img src="{{ user.avatar }}" alt="{{ user.username }}">
+      <img src="{{ user.avatar }}" alt="{{ user.username }}" onerror="this.onerror=null;this.src='/static/assets/server-placeholder.svg'">
       <div class="user-chip-info">
         <div class="chip-name">{{ user.display_name or user.username }}</div>
         <div class="chip-tag">@{{ user.username }}</div>
@@ -166,6 +172,7 @@
     <div class="tabs">
       <a href="/dashboard/tickets" class="tab">🎫 Tickets</a>
       <a href="/dashboard/applications" class="tab">📋 Bewerbungen</a>
+      {% if moderation_access %}<a href="/dashboard/moderation" class="tab">🛡️ Moderation</a>{% endif %}
       <a href="/dashboard/user" class="tab active">👤 Nutzer</a>
     </div>
   </div>

@@ -127,6 +127,12 @@
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">System Setup</span>
+  {% if is_mbl %}
+  <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+    <a href="/dashboard/voting-manager" class="back-link">📊 Abstimmungen</a>
+    <a href="/dashboard/voting-creator" class="back-link">🗳️ Creator</a>
+  </div>
+  {% endif %}
 </div>
 
 <div class="page-content">
@@ -157,6 +163,7 @@
 
 <script>
 let _serverId = '';
+const CAN_MANAGE_VOTING = {{ is_mbl | tojson }};
 
 async function refreshServers() {
   // Cache leeren durch Session-Refresh
@@ -233,11 +240,17 @@ const FEATURES = [
   ['webdashboard','🌐','Web-Dashboard','WebAdmin-Rollen für Tickets und Bewerbungen vergeben.','webdashboard'],
 ];
 
+if (CAN_MANAGE_VOTING) {
+  FEATURES.push(['voting','🗳️','Abstimmungen','Abstimmungen erstellen, starten, beenden und Ergebnisse verwalten.','voting-manager']);
+}
+
 function renderSetupGrid(sid, statuses) {
   document.getElementById('setupGrid').innerHTML = FEATURES.map(([key, icon, title, description, path]) => {
-    const configured = Boolean(statuses[key]);
+    const isGlobalTool = key === 'voting';
+    const configured = isGlobalTool || Boolean(statuses[key]);
     const state = configured ? '✓ Eingerichtet · bearbeiten' : '○ Noch nicht eingerichtet';
-    return `<a href="/dashboard/setup/${path}?server_id=${encodeURIComponent(sid)}" class="setup-card">
+    const href = isGlobalTool ? '/dashboard/voting-manager' : `/dashboard/setup/${path}?server_id=${encodeURIComponent(sid)}`;
+    return `<a href="${href}" class="setup-card">
       <div class="setup-card-icon">${icon}</div>
       <div class="setup-card-title">${title}</div>
       <div class="setup-card-desc">${description}</div>

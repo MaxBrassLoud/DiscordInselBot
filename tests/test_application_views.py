@@ -206,6 +206,11 @@ class RestoreChannelViewsTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.servers = [{"server_id": "1", "staff_role_ids": "5"}]
         self.fake_sb = _FakeSupabase(self.apps, self.servers)
+        # Other isolated modules install their own Supabase doubles during
+        # collection.  This cog imports its client lazily, so restore this
+        # module's double for every test instead of depending on collection
+        # order.
+        sys.modules["bot.core.supabase_client"] = supabase_client
         supabase_client.get_supabase = lambda: self.fake_sb
         app_views._CFG_CACHE.clear()
         self.bot = _FakeBot()

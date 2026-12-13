@@ -3,3 +3,43 @@ This is the Disord Bot for "Die Insel" Discord Server
 
 
 Parts coded with AI
+
+## Dashboard: persistente Nutzer, Sitzungen und RLS
+
+Das Dashboard trennt nun strikt zwischen dem Bot-Backend mit
+`service_role` und einem request-gebundenen Supabase-Client mit dem JWT des
+angemeldeten Nutzers. Dadurch werden Datenzugriffe der Dashboard-Routen durch
+Postgres-RLS eingeschränkt; der Browser erhält weder einen Service-Key noch
+das Supabase-Token.
+
+Vor dem Deployment müssen – nach den vorhandenen Tabellenmigrationen – diese
+Skripte im Supabase SQL Editor ausgeführt werden:
+
+1. [`sql/dashboard_users.sql`](sql/dashboard_users.sql)
+2. [`sql/dashboard_rls.sql`](sql/dashboard_rls.sql)
+
+In Supabase Auth den Provider **Discord** aktivieren und
+`<WEB_BASE_URL>/auth/callback` als Redirect-URL hinterlegen. Diese Backend-
+Variablen sind erforderlich:
+
+- `SUPABASE_URL`
+- `SUPABASE_SECRET_KEY` – der aktuelle `sb_secret_...`-Server-Schlüssel,
+  ausschließlich auf dem Server. Alternativ funktioniert der ältere
+  `SUPABASE_SERVICE_ROLE_KEY` mit einem Legacy-`service_role`-JWT.
+  Keinen dieser Schlüssel im Browser oder Frontend verwenden.
+- `SUPABASE_PUBLISHABLE_KEY` – der aktuelle `sb_publishable_...`-Schlüssel
+  für Auth/RLS-Clients. Die Aliase `SUPABASE_PUBLIC_KEY` und
+  `SUPABASE_ANON_KEY` bleiben für bestehende Konfigurationen unterstützt.
+- `SUPABASE_KEY` bleibt ausschließlich als Übergangskompatibilität erhalten
+  und darf nicht mehr auf einen Anon-/Publishable-Key zeigen.
+- `DASHBOARD_TOKEN_ENCRYPTION_KEY` – ein Fernet-Key zum verschlüsselten
+  Ablegen der kurzlebigen Supabase-Sitzungstoken. Erzeugen mit
+  `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+- `FLASK_SECRET_KEY` (mindestens 32 Zeichen)
+- `WEB_BASE_URL` (für HTTPS-Produktivbetrieb; aktiviert Secure-Cookies)
+- optional `DASHBOARD_SESSION_DAYS` (Standard: `14`)
+
+`DASHBOARD_AUTH_MODE=supabase` ist der Standard und aktiviert die RLS-
+gebundene Anmeldung. Nur für einen zeitlich begrenzten Umzug kann
+`DASHBOARD_AUTH_MODE=discord` gesetzt werden; dabei läuft das bisherige
+Discord-OAuth weiter, ohne Nutzer-JWT und damit ohne Dashboard-RLS.

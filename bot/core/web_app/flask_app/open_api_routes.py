@@ -41,7 +41,7 @@ from functools import wraps
 
 from flask import jsonify, request
 
-from bot.core.supabase_client import get_supabase
+from bot.core.supabase_client import get_service_supabase
 
 log = logging.getLogger("open_api")
 
@@ -110,7 +110,7 @@ def _extract_api_key() -> str | None:
 
 def _load_api_key(key_hash: str) -> dict | None:
     try:
-        sb = get_supabase()
+        sb = get_service_supabase()
         r = sb.table("api_keys").select("*") \
             .eq("key_hash", key_hash) \
             .eq("enabled", True) \
@@ -123,7 +123,7 @@ def _load_api_key(key_hash: str) -> dict | None:
 
 def _update_last_used(key_id: int):
     try:
-        get_supabase().table("api_keys").update({
+        get_service_supabase().table("api_keys").update({
             "last_used_at": datetime.now(timezone.utc).isoformat()
         }).eq("id", key_id).execute()
     except Exception:
@@ -457,7 +457,7 @@ def register_open_api_routes(app):
         offset = _parse_positive_int(request.args.get("offset"), default=0,  minimum=0, maximum=10000)
 
         try:
-            sb = get_supabase()
+            sb = get_service_supabase()
             rows = (
                 sb.table("user_levels")
                 .select("user_id,xp,level,messages,voice_minutes,reactions")
@@ -543,7 +543,7 @@ def register_open_api_routes(app):
             }), 400
 
         try:
-            sb = get_supabase()
+            sb = get_service_supabase()
             q = sb.table("events").select(
                 "id,guild_id,title,description,start_time,end_time,status,followers,"
                 "creator_id,archived,end_open,channel_id,thread_id,message_id"

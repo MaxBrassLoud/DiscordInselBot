@@ -123,7 +123,15 @@ def _ensure_imports():
     from dotenv import load_dotenv
     load_dotenv(_ROOT / ".env")
     from bot.core.supabase_client import init_supabase
-    init_supabase(os.getenv("SUPABASE_URL", ""), os.getenv("SUPABASE_KEY", ""))
+    init_supabase(
+        os.getenv("SUPABASE_URL", ""),
+        (os.getenv("SUPABASE_SECRET_KEY", "")
+         or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+         or os.getenv("SUPABASE_KEY", "")),
+        (os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
+         or os.getenv("SUPABASE_PUBLIC_KEY", "")
+         or os.getenv("SUPABASE_ANON_KEY", "")),
+    )
     import bot.tools.import_tickettool as _mod
     _mod.IMPORTS_DIR = IMPORTS_DIR
     from bot.tools.import_tickettool import TicketToolImporter

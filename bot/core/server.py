@@ -25,7 +25,12 @@ load_dotenv(os.path.join(_base_dir, "../../.env"))
 
 init_supabase(
     url=os.getenv("SUPABASE_URL"),
-    key=os.getenv("SUPABASE_KEY"),
+    key=(os.getenv("SUPABASE_SECRET_KEY")
+         or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
+         or os.getenv("SUPABASE_KEY")),
+    public_key=(os.getenv("SUPABASE_PUBLISHABLE_KEY")
+                or os.getenv("SUPABASE_PUBLIC_KEY")
+                or os.getenv("SUPABASE_ANON_KEY")),
 )
 
 intents = discord.Intents.default()

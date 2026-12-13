@@ -1,52 +1,53 @@
 /* ═══════════════════════════════════════════════════════════
-   Insel Bot Dashboard – Design System
-   Fonts: Rajdhani (display) + Outfit (body) + JetBrains Mono
-   Accent: #4ade80 (emerald green) / glow #39ff14
-   Base: near-black #0a0b0d + slate grays
+   Insel Bot Dashboard – Aurora Design System
+   Local DM Sans assets keep the dashboard fast and deterministic; the
+   colour system is shared by every template (dashboard, setup, detail, vote).
    ═══════════════════════════════════════════════════════════ */
 
-@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('./fonts.css');
 
 /* ── Tokens ─────────────────────────────────────────────────── */
 :root {
-  --bg-base:    #0a0b0d;
-  --bg-raised:  #111318;
-  --bg-surface: #181c22;
-  --bg-card:    #1d2128;
-  --bg-hover:   #22272f;
+  --bg-base:    #090b16;
+  --bg-raised:  #101326;
+  --bg-surface: #171b31;
+  --bg-card:    #1b2039;
+  --bg-hover:   #252b4a;
 
-  --border:     #252b35;
-  --border2:    #2e3540;
-  --border3:    #3a4250;
+  --border:     #2c3357;
+  --border2:    #3a4370;
+  --border3:    #536092;
 
-  --text:       #e8edf5;
-  --text2:      #8b95a8;
-  --text3:      #555f6e;
-  --text4:      #363e4a;
+  --text:       #f2f5ff;
+  --text2:      #aeb8d7;
+  --text3:      #7d88aa;
+  --text4:      #596483;
 
-  --green:      #4ade80;
-  --green2:     #22c55e;
-  --green-dim:  #16a34a;
-  --green-glow: rgba(74,222,128,0.12);
-  --green-g2:   rgba(74,222,128,0.07);
-  --green-g3:   rgba(74,222,128,0.04);
-  --green-neon: #39ff14;
+  /* Kept under the historical variable names so all legacy templates inherit
+     the new palette without a fragile page-by-page rewrite. */
+  --green:      #7ee7d2;
+  --green2:     #5bd5cf;
+  --green-dim:  #38a7b7;
+  --green-glow: rgba(91,213,207,0.16);
+  --green-g2:   rgba(91,213,207,0.09);
+  --green-g3:   rgba(91,213,207,0.045);
+  --green-neon: #92f4e1;
 
   --red:        #f87171;
   --red-bg:     rgba(248,113,113,0.10);
   --red-border: rgba(248,113,113,0.25);
   --orange:     #fb923c;
   --orange-bg:  rgba(251,146,60,0.10);
-  --blue:       #60a5fa;
+  --blue:       #9aa7ff;
 
-  --r-sm: 6px;
-  --r:    10px;
-  --r-lg: 16px;
-  --r-xl: 24px;
+  --r-sm: 8px;
+  --r:    13px;
+  --r-lg: 19px;
+  --r-xl: 27px;
 
-  --shadow:    0 4px 20px rgba(0,0,0,0.5);
-  --shadow-lg: 0 12px 48px rgba(0,0,0,0.65);
-  --shadow-xl: 0 24px 80px rgba(0,0,0,0.75);
+  --shadow:    0 8px 24px rgba(2,4,17,0.28);
+  --shadow-lg: 0 18px 52px rgba(2,4,17,0.38);
+  --shadow-xl: 0 28px 90px rgba(2,4,17,0.56);
 
   --sidebar-w: 224px;
   --topbar-h:  56px;
@@ -61,8 +62,11 @@
 html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 
 body {
-  font-family: 'Outfit', system-ui, sans-serif;
-  background: var(--bg-base);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  background:
+    radial-gradient(900px 500px at 94% -12%, rgba(139,92,246,0.18), transparent 62%),
+    radial-gradient(720px 460px at -8% 110%, rgba(34,211,238,0.10), transparent 64%),
+    var(--bg-base);
   color: var(--text);
   min-height: 100vh;
   line-height: 1.6;
@@ -94,8 +98,8 @@ img { display: block; max-width: 100%; }
   position: absolute;
   inset: 0;
   background-image:
-    linear-gradient(rgba(74,222,128,0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(74,222,128,0.035) 1px, transparent 1px);
+    linear-gradient(rgba(139,92,246,0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(139,92,246,0.045) 1px, transparent 1px);
   background-size: 56px 56px;
 }
 
@@ -106,7 +110,7 @@ img { display: block; max-width: 100%; }
   transform: translateX(-50%);
   width: 900px;
   height: 900px;
-  background: radial-gradient(circle, rgba(74,222,128,0.08) 0%, transparent 60%);
+  background: radial-gradient(circle, rgba(91,213,207,0.12) 0%, transparent 60%);
 }
 
 @keyframes fadeUp {
@@ -756,7 +760,7 @@ img { display: block; max-width: 100%; }
 /* ── Sidebar ────────────────────────────────────────────────── */
 .sidebar {
   width: var(--sidebar-w);
-  background: var(--bg-raised);
+  background: linear-gradient(180deg, rgba(18,22,42,0.98), rgba(11,14,28,0.98));
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -908,7 +912,7 @@ img { display: block; max-width: 100%; }
   align-items: center;
   padding: 0 22px;
   border-bottom: 1px solid var(--border);
-  background: rgba(10,11,13,0.85);
+  background: rgba(11,14,28,0.78);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   position: sticky;

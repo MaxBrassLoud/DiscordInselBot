@@ -17,17 +17,28 @@ import secrets
 import sys
 import threading
 import time
+import uuid
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urlencode, urlsplit
+from cryptography.fernet import Fernet, InvalidToken
 try:
     from werkzeug.urls import url_parse
 except ImportError:
     from urllib.parse import urlparse as url_parse
 
 import requests
+from supabase import ClientOptions, create_client
 from flask import (
     Flask, render_template, redirect, url_for,
-    request, session, jsonify,
+    request, session, jsonify, g,
+)
+from bot.core.supabase_client import (
+    bind_user_access_token,
+    get_service_supabase as _get_service_supabase,
+    get_supabase as _get_context_supabase,
+    init_supabase as _init_shared_supabase,
+    reset_user_access_token,
 )
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -68,9 +79,21 @@ if len(_SECRET_KEY) < 32:
     sys.exit(1)
 
 app.secret_key = _SECRET_KEY
+
+try:
+    _session_days = max(1, int(os.getenv("DASHBOARD_SESSION_DAYS", "14")))
+except ValueError:
+    _session_days = 14
+
 app.config.update(
+    # Use a dedicated, long-lived but server-verifiable dashboard session.  The
+    # browser only receives Flask's signed, HttpOnly cookie; the corresponding
+    # session record can be revoked centrally in Supabase.
+    SESSION_COOKIE_NAME="insel_dashboard_session",
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_REFRESH_EACH_REQUEST=True,
+    PERMANENT_SESSION_LIFETIME=timedelta(days=_session_days),
     # Local HTTP development must keep working; production HTTPS cookies are
     # never sent over an unencrypted connection.
     SESSION_COOKIE_SECURE=os.getenv("WEB_BASE_URL", "").startswith("https://"),
@@ -115,6 +138,119 @@ def _reject_cross_site_writes():
     if origin and urlsplit(origin).netloc != request.host:
         return jsonify({"error": "Cross-site request blocked"}), 403
 
+
+@app.before_request
+def _validate_persistent_dashboard_session():
+    """Keep Flask's cookie session tied to a revocable Supabase record.
+
+    Existing sessions from before this rollout are migrated lazily.  If the
+    migration has not been applied yet, a marker prevents an avoidable failed
+    database write on every page request while retaining the previous login
+    behaviour.
+    """
+    if request.path.startswith("/static/"):
+        return
+    user = session.get("user")
+    if not user:
+        return
+    session_id = session.get("dashboard_session_id")
+    if not session_id:
+        # RLS mode never degrades to a service-role request.  A legacy or
+        # incomplete browser cookie must authenticate again before it can
+        # reach a dashboard route.
+        if DASHBOARD_AUTH_MODE == "supabase":
+            session.clear()
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Dashboard-Sitzung fehlt"}), 401
+            return redirect(url_for("login"))
+        if not session.get("dashboard_identity_store_unavailable"):
+            _upsert_dashboard_user(user, is_login=False)
+            session_id = _create_dashboard_session(user)
+            if session_id:
+                session["dashboard_session_id"] = session_id
+                session["_dashboard_session_touched_at"] = time.time()
+            else:
+                session["dashboard_identity_store_unavailable"] = True
+            session.modified = True
+        return
+
+    active = _dashboard_session_is_active(session_id, str(user.get("id") or ""))
+    if active is False:
+        # Preserve a concurrently running public vote session, but remove the
+        # dashboard identity immediately when it has been revoked or expired.
+        session.pop("user", None)
+        session.pop("dashboard_session_id", None)
+        session.pop("_dashboard_session_touched_at", None)
+        session.pop("dashboard_identity_store_unavailable", None)
+        session.modified = True
+    elif active is None and DASHBOARD_AUTH_MODE == "supabase":
+        # An unavailable session store is not an authorization grant.  Do not
+        # silently continue with a service-role client while it is down.
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Sitzung kann derzeit nicht geprüft werden"}), 503
+        return render_template("error.html", code=503, title="Dienst nicht verfügbar",
+                               icon="⏳", msg="Die Sitzung kann derzeit nicht geprüft werden."), 503
+    elif active is True and time.time() - float(session.get("_dashboard_session_touched_at", 0)) > 900:
+        _touch_dashboard_session(session_id, str(user.get("id") or ""))
+        session["_dashboard_session_touched_at"] = time.time()
+        session.modified = True
+
+
+@app.before_request
+def _bind_supabase_rls_context():
+    """Bind the authenticated user's JWT before any route touches Supabase."""
+    if request.path.startswith("/static/"):
+        return
+    # These routes deliberately use server-side capability checks (a voting or
+    # feature token), not a dashboard Auth identity. Do not let an unrelated
+    # dashboard cookie alter their data-access mode.
+    if (
+        request.path.startswith("/vote/")
+        or request.path.startswith("/api/vote/")
+        or request.path.startswith("/open-api/")
+        or request.path in {"/feature-suggest", "/feature-suggest/view"}
+        or request.path.startswith("/api/feature-suggest/submit")
+        or request.path.startswith("/api/feature-suggest/mine-by-token")
+    ):
+        return
+    user = session.get("user")
+    session_id = session.get("dashboard_session_id")
+    if not user:
+        return
+    if not session_id or not user.get("auth_user_id"):
+        if DASHBOARD_AUTH_MODE == "supabase":
+            session.clear()
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Supabase-Sitzung fehlt"}), 401
+            return redirect(url_for("login"))
+        return
+    access_token = _rls_access_token_for_session(session_id, user)
+    if not access_token:
+        if DASHBOARD_AUTH_MODE == "supabase":
+            _revoke_dashboard_session(session_id)
+            session.clear()
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Supabase-Sitzung abgelaufen"}), 401
+            return redirect(url_for("login"))
+        return
+    g.supabase_rls_markers = bind_user_access_token(access_token)
+
+
+@app.after_request
+def _protect_authenticated_responses(response):
+    """Never let a proxy/CDN cache pages that carry an authenticated cookie."""
+    if session.get("user"):
+        response.headers.setdefault("Cache-Control", "private, no-store")
+    return response
+
+
+@app.after_request
+def _clear_supabase_rls_context(response):
+    markers = getattr(g, "supabase_rls_markers", None)
+    if markers is not None:
+        reset_user_access_token(markers)
+    return response
+
 DISCORD_API   = "https://discord.com/api/v10"
 CLIENT_ID     = os.getenv("DISCORD_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
@@ -124,7 +260,21 @@ WEB_BASE_URL  = os.getenv("WEB_BASE_URL", "http://localhost:5000").rstrip("/")
 # deployments so it is clear that this is a Discord snowflake, not a username.
 MBL_ID        = os.getenv("MBL_DISCORD_ID", "").strip() or os.getenv("MBL", "").strip()
 SUPABASE_URL  = os.getenv("SUPABASE_URL", "")
-SUPABASE_KEY  = os.getenv("SUPABASE_KEY", "")
+SUPABASE_SERVICE_ROLE_KEY = (
+    os.getenv("SUPABASE_SECRET_KEY", "").strip()
+    or os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    or os.getenv("SUPABASE_KEY", "").strip()
+)
+SUPABASE_PUBLIC_KEY = (
+    os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip()
+    or os.getenv("SUPABASE_PUBLIC_KEY", "").strip()
+    or os.getenv("SUPABASE_ANON_KEY", "").strip()
+)
+# Supabase Auth is the secure default.  A temporary ``discord`` value remains
+# available only for a staged rollout of installations that have not yet
+# configured the Discord provider in Supabase Auth.
+DASHBOARD_AUTH_MODE = os.getenv("DASHBOARD_AUTH_MODE", "supabase").strip().lower()
+_DASHBOARD_TOKEN_ENCRYPTION_KEY = os.getenv("DASHBOARD_TOKEN_ENCRYPTION_KEY", "").strip()
 
 MEMBER_CACHE_TTL = 300
 GUILD_CACHE_TTL  = 300
@@ -141,23 +291,267 @@ if not log.handlers:
     log.addHandler(_h)
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Supabase Singleton
+# Supabase: Service-Client + request-scoped RLS-Client
 # ══════════════════════════════════════════════════════════════════════════════
 
-_supabase = None
-_supabase_lock = threading.Lock()
+_supabase_init_lock = threading.Lock()
 
 def get_supabase():
-    global _supabase
-    if _supabase is None:
-        with _supabase_lock:
-            if _supabase is None:
-                from supabase import create_client
-                _supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
-    return _supabase
+    """Get the RLS client for a bound web request, else the service client."""
+    _ensure_supabase_clients()
+    return _get_context_supabase()
+
+
+def get_service_supabase():
+    """Get the service client for identity/session provisioning only."""
+    _ensure_supabase_clients()
+    return _get_service_supabase()
+
+
+def _ensure_supabase_clients() -> None:
+    with _supabase_init_lock:
+        try:
+            _get_service_supabase()
+        except RuntimeError:
+            _init_shared_supabase(
+                SUPABASE_URL,
+                SUPABASE_SERVICE_ROLE_KEY,
+                SUPABASE_PUBLIC_KEY,
+            )
 
 def sb(table: str):
     return get_supabase().table(table)
+
+
+def service_sb(table: str):
+    return get_service_supabase().table(table)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Persistente Dashboard-Identitäten und -Sitzungen
+# ══════════════════════════════════════════════════════════════════════════════
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _new_public_auth_client():
+    if not SUPABASE_URL or not SUPABASE_PUBLIC_KEY:
+        raise RuntimeError("SUPABASE_PUBLIC_KEY fehlt für Supabase Auth/RLS.")
+    return create_client(
+        SUPABASE_URL,
+        SUPABASE_PUBLIC_KEY,
+        options=ClientOptions(auto_refresh_token=False, persist_session=False),
+    )
+
+
+def _session_cipher() -> Fernet:
+    if not _DASHBOARD_TOKEN_ENCRYPTION_KEY:
+        raise RuntimeError("DASHBOARD_TOKEN_ENCRYPTION_KEY fehlt für Supabase-Auth-Sitzungen.")
+    try:
+        return Fernet(_DASHBOARD_TOKEN_ENCRYPTION_KEY.encode("ascii"))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("DASHBOARD_TOKEN_ENCRYPTION_KEY ist kein gültiger Fernet-Key.") from exc
+
+
+def _encrypt_session_token(value: str) -> str:
+    return _session_cipher().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def _decrypt_session_token(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return _session_cipher().decrypt(value.encode("ascii")).decode("utf-8")
+    except (InvalidToken, RuntimeError, ValueError) as exc:
+        log.warning("[auth] Gespeichertes Supabase-Token ist ungültig: %s", exc)
+        return None
+
+
+def _supabase_session_fields(auth_session) -> dict:
+    """Keep Supabase tokens encrypted in the server-side session row only."""
+    expires_at = getattr(auth_session, "expires_at", None)
+    expires_at_iso = None
+    if expires_at:
+        try:
+            expires_at_iso = datetime.fromtimestamp(float(expires_at), tz=timezone.utc).isoformat()
+        except (TypeError, ValueError, OSError):
+            pass
+    return {
+        "supabase_access_token": _encrypt_session_token(auth_session.access_token),
+        "supabase_refresh_token": _encrypt_session_token(auth_session.refresh_token),
+        "supabase_access_token_expires_at": expires_at_iso,
+    }
+
+
+def _upsert_dashboard_user(user: dict, *, is_login: bool) -> bool:
+    """Persist the Discord identity without exposing it to browser clients.
+
+    The table is intentionally accessed with the backend Supabase key only.
+    A missing migration must not lock legitimate staff out of the dashboard,
+    therefore failures are logged and the existing signed-cookie login remains
+    available until the schema has been applied.
+    """
+    uid = str(user.get("id") or "")
+    if not uid:
+        return False
+    now = _utc_now().isoformat()
+    try:
+        previous = service_sb("dashboard_users").select("login_count").eq(
+            "discord_id", uid
+        ).limit(1).execute().data or []
+        payload = {
+            "discord_id": uid,
+            "username": str(user.get("username") or "Unbekannt"),
+            "display_name": str(user.get("display_name") or user.get("username") or "Unbekannt"),
+            "avatar_url": user.get("avatar"),
+            "last_seen_at": now,
+            "auth_user_id": user.get("auth_user_id") or None,
+            "is_owner": _is_mbl(user),
+        }
+        if previous:
+            if is_login:
+                payload["last_login_at"] = now
+                payload["login_count"] = int(previous[0].get("login_count") or 0) + 1
+        else:
+            payload.update({
+                "first_seen_at": now,
+                "last_login_at": now,
+                "login_count": 1 if is_login else 0,
+            })
+        service_sb("dashboard_users").upsert(payload, on_conflict="discord_id").execute()
+        return True
+    except Exception as exc:
+        log.warning("[identity] Dashboard-User konnte nicht gespeichert werden: %s", exc)
+        return False
+
+
+def _create_dashboard_session(user: dict, auth_session=None) -> str | None:
+    """Create a revocable server-side session and return its opaque UUID."""
+    uid = str(user.get("id") or "")
+    if not uid:
+        return None
+    session_id = str(uuid.uuid4())
+    now = _utc_now()
+    try:
+        payload = {
+            "id": session_id,
+            "discord_id": uid,
+            "supabase_user_id": user.get("auth_user_id") or None,
+            "created_at": now.isoformat(),
+            "last_seen_at": now.isoformat(),
+            "expires_at": (now + app.config["PERMANENT_SESSION_LIFETIME"]).isoformat(),
+        }
+        if auth_session is not None:
+            payload.update(_supabase_session_fields(auth_session))
+        service_sb("dashboard_sessions").insert(payload).execute()
+        return session_id
+    except Exception as exc:
+        log.warning("[identity] Dashboard-Session konnte nicht gespeichert werden: %s", exc)
+        return None
+
+
+def _dashboard_session_is_active(session_id: str, user_id: str) -> bool | None:
+    """Return None on an unavailable store so an outage does not log out staff."""
+    if not session_id or not user_id:
+        return False
+    try:
+        rows = service_sb("dashboard_sessions").select(
+            "discord_id,expires_at,revoked_at"
+        ).eq("id", session_id).limit(1).execute().data or []
+        if not rows:
+            return False
+        record = rows[0]
+        if str(record.get("discord_id")) != str(user_id) or record.get("revoked_at"):
+            return False
+        expires_at = str(record.get("expires_at") or "")
+        return bool(expires_at and datetime.fromisoformat(expires_at.replace("Z", "+00:00")) > _utc_now())
+    except Exception as exc:
+        log.warning("[identity] Dashboard-Session konnte nicht geprüft werden: %s", exc)
+        return None
+
+
+def _rls_access_token_for_session(session_id: str, user: dict) -> str | None:
+    """Load or refresh an encrypted Supabase Auth token for this browser."""
+    if not user.get("auth_user_id"):
+        return None
+    try:
+        rows = service_sb("dashboard_sessions").select(
+            "discord_id,supabase_user_id,supabase_access_token,supabase_refresh_token,"
+            "supabase_access_token_expires_at,revoked_at,expires_at"
+        ).eq("id", session_id).limit(1).execute().data or []
+        if not rows:
+            return None
+        record = rows[0]
+        if (
+            record.get("revoked_at")
+            or str(record.get("discord_id")) != str(user.get("id"))
+            or str(record.get("supabase_user_id")) != str(user.get("auth_user_id"))
+        ):
+            return None
+
+        access_token = _decrypt_session_token(record.get("supabase_access_token"))
+        expires_raw = record.get("supabase_access_token_expires_at")
+        if access_token and expires_raw:
+            expires = datetime.fromisoformat(str(expires_raw).replace("Z", "+00:00"))
+            if expires > _utc_now() + timedelta(seconds=90):
+                return access_token
+
+        refresh_token = _decrypt_session_token(record.get("supabase_refresh_token"))
+        if not refresh_token:
+            return None
+        refreshed = _new_public_auth_client().auth.refresh_session(refresh_token)
+        if not refreshed.session:
+            return None
+        service_sb("dashboard_sessions").update(
+            _supabase_session_fields(refreshed.session)
+        ).eq("id", session_id).execute()
+        return refreshed.session.access_token
+    except Exception as exc:
+        log.warning("[auth] Supabase-Auth-Sitzung konnte nicht erneuert werden: %s", exc)
+        return None
+
+
+def _touch_dashboard_session(session_id: str, user_id: str) -> None:
+    """Refresh the server-side expiry at most once per 15 minutes per browser."""
+    now = _utc_now()
+    try:
+        service_sb("dashboard_sessions").update({
+            "last_seen_at": now.isoformat(),
+            "expires_at": (now + app.config["PERMANENT_SESSION_LIFETIME"]).isoformat(),
+        }).eq("id", session_id).eq("discord_id", user_id).execute()
+        service_sb("dashboard_users").update({"last_seen_at": now.isoformat()}).eq(
+            "discord_id", user_id
+        ).execute()
+    except Exception as exc:
+        log.warning("[identity] Dashboard-Session konnte nicht aktualisiert werden: %s", exc)
+
+
+def _revoke_dashboard_session(session_id: str | None) -> None:
+    if not session_id:
+        return
+    try:
+        service_sb("dashboard_sessions").update({"revoked_at": _utc_now().isoformat()}).eq(
+            "id", session_id
+        ).execute()
+    except Exception as exc:
+        log.warning("[identity] Dashboard-Session konnte nicht widerrufen werden: %s", exc)
+
+
+def _dashboard_population() -> dict[str, int] | None:
+    """Small, MBL-only estimate for the number of persistent dashboard users."""
+    try:
+        users = service_sb("dashboard_users").select("discord_id", count="exact").limit(1).execute()
+        sessions = service_sb("dashboard_sessions").select("id", count="exact").is_(
+            "revoked_at", "null"
+        ).gt("expires_at", _utc_now().isoformat()).limit(1).execute()
+        return {
+            "known_users": int(getattr(users, "count", 0) or 0),
+            "active_sessions": int(getattr(sessions, "count", 0) or 0),
+        }
+    except Exception as exc:
+        log.warning("[identity] Dashboard-Statistik nicht verfügbar: %s", exc)
+        return None
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Thread-safe Caches
@@ -243,6 +637,10 @@ def _bearer_get(path: str, token: str) -> dict | list | None:
 def _guild_icon_url(guild: dict | None) -> str | None:
     if not guild:
         return None
+    # discord.py's gateway cache already exposes the final CDN URL.  Prefer it
+    # over reconstructing one, because it also handles animated/custom assets.
+    if guild.get("icon_url"):
+        return str(guild["icon_url"])
     icon, gid = guild.get("icon"), guild.get("id")
     if icon and gid:
         ext = "gif" if icon.startswith("a_") else "png"
@@ -269,6 +667,34 @@ def _member_avatar(member: dict | None, uid: str = "") -> str | None:
 
 _invalid_guilds: set[str] = set()
 
+
+def _runtime_guilds() -> dict[str, dict]:
+    """Return guild metadata from discord.py's gateway cache when available.
+
+    This is the authoritative source while the bot is running and removes the
+    former dependency on the OAuth-only `/users/@me/guilds` endpoint for bot
+    tokens.  REST remains a fallback for standalone Flask usage.
+    """
+    bot = get_bot_instance()
+    if bot is None:
+        return {}
+    result: dict[str, dict] = {}
+    try:
+        for guild in getattr(bot, "guilds", ()) or ():
+            guild_id = str(getattr(guild, "id", "") or "")
+            if not guild_id:
+                continue
+            asset = getattr(guild, "icon", None)
+            icon_url = str(getattr(asset, "url", "") or "")
+            result[guild_id] = {
+                "id": guild_id,
+                "name": str(getattr(guild, "name", "") or guild_id),
+                "icon_url": icon_url or None,
+            }
+    except Exception as exc:
+        log.warning("[guild] Discord-Gateway-Cache nicht lesbar: %s", exc)
+    return result
+
 def _cached_member(guild_id: str, user_id: str) -> dict | None:
     # Überspringe Guilds die wir wissen dass sie nicht existieren
     if guild_id in _invalid_guilds:
@@ -285,6 +711,11 @@ def _cached_member(guild_id: str, user_id: str) -> dict | None:
         return _cset(_member_cache, key, None)
 
 def _cached_guild(guild_id: str) -> dict | None:
+    # The live gateway cache has fresher names and icon URLs than a REST result.
+    runtime_guild = _runtime_guilds().get(str(guild_id))
+    if runtime_guild:
+        return _cset(_guild_cache, guild_id, runtime_guild)
+
     # Überspringe Guilds die wir wissen dass sie nicht existieren
     if guild_id in _invalid_guilds:
         return None
@@ -338,8 +769,19 @@ def _load_all_server_ids() -> list[str]:
         return hit
     ids: set[str] = set()
 
-    # 1. Bot-Guilds direkt von Discord laden
+    # 1. The running discord.py bot is the primary source.  It exposes every
+    # guild the bot joined, including its current name/icon, without a second
+    # API request or OAuth-specific endpoint.
     bot_guild_ids = set()
+    runtime_guilds = _runtime_guilds()
+    for guild_id, guild in runtime_guilds.items():
+        bot_guild_ids.add(guild_id)
+        ids.add(guild_id)
+        _cset(_guild_cache, guild_id, guild)
+
+    # 2. REST fallback for deployments where Flask starts before discord.py.
+    # Discord may reject this endpoint for a bot token, so it is deliberately
+    # not the only source of truth.
     if BOT_TOKEN:
         try:
             guilds = _bot_get("/users/@me/guilds")
@@ -349,7 +791,7 @@ def _load_all_server_ids() -> list[str]:
                     if gid:
                         bot_guild_ids.add(gid)
                         ids.add(gid)
-                log.info(f"[db] Bot ist auf {len(bot_guild_ids)} Guilds (Discord API)")
+                log.info(f"[db] Bot ist auf {len(bot_guild_ids)} Guilds (Gateway/Discord API)")
             else:
                 log.warning(f"[db] Bot-Guilds API lieferte keine Liste: {type(guilds)}")
         except Exception as e:
@@ -361,15 +803,15 @@ def _load_all_server_ids() -> list[str]:
     server_id_tables = [
         "ticket_servers", "application_servers",
         "voice_creator_config", "raid_ignored_roles",
-        "birthdays", "minecraft_names",
+        "birthdays", "minecraft_names", "votings",
     ]
     guild_id_tables = [
-        "settings", "stream_notifications_config",
+        "settings", "stream_notifications_config", "role_modules",
     ]
     db_ids = set()
     for table in server_id_tables:
         try:
-            for row in (sb(table).select("server_id").execute().data or []):
+            for row in (service_sb(table).select("server_id").execute().data or []):
                 sid = row.get("server_id")
                 if sid:
                     db_ids.add(sid)
@@ -377,7 +819,7 @@ def _load_all_server_ids() -> list[str]:
             pass
     for table in guild_id_tables:
         try:
-            for row in (sb(table).select("guild_id").execute().data or []):
+            for row in (service_sb(table).select("guild_id").execute().data or []):
                 gid = row.get("guild_id")
                 if gid:
                     db_ids.add(gid)
@@ -404,7 +846,7 @@ def _load_ticket_server_perms(server_id: str) -> dict:
     if hit is not _MISS:
         return hit
     try:
-        row  = sb("ticket_servers").select("web_admin_role_ids").eq("server_id", server_id).execute()
+        row  = service_sb("ticket_servers").select("web_admin_role_ids").eq("server_id", server_id).execute()
         data = row.data[0] if row.data else {}
         result = {"web_admin_role_ids": _parse_role_ids(data.get("web_admin_role_ids"))}
     except Exception as e:
@@ -418,10 +860,10 @@ def _load_module_staff_map(server_id: str) -> dict[str, list[str]]:
     if hit is not _MISS:
         return hit
     try:
-        mods   = sb("ticket_modules").select("id,name").eq("server_id", server_id).execute().data or []
+        mods   = service_sb("ticket_modules").select("id,name").eq("server_id", server_id).execute().data or []
         result = {}
         for mod in mods:
-            roles = sb("ticket_module_roles").select("role_id").eq("module_id", mod["id"]).execute().data or []
+            roles = service_sb("ticket_module_roles").select("role_id").eq("module_id", mod["id"]).execute().data or []
             result[mod["name"]] = [r["role_id"] for r in roles]
     except Exception as e:
         log.error(f"[db] module_staff_map({server_id}): {e}")
@@ -434,7 +876,7 @@ def _load_app_server_perms(server_id: str) -> dict:
     if hit is not _MISS:
         return hit
     try:
-        row  = sb("application_servers").select("web_admin_role_ids,staff_role_ids").eq("server_id", server_id).execute()
+        row  = service_sb("application_servers").select("web_admin_role_ids,staff_role_ids").eq("server_id", server_id).execute()
         data = row.data[0] if row.data else {}
         result = {
             "web_admin_role_ids": _parse_role_ids(data.get("web_admin_role_ids")),
@@ -521,20 +963,20 @@ def _user_has_dashboard_access(uid: str, server_roles: dict[str, list[str]]) -> 
             return True
 
     try:
-        if sb("tickets").select("ticket_id").eq("creator_id", uid).limit(1).execute().data:
+        if service_sb("tickets").select("ticket_id").eq("creator_id", uid).limit(1).execute().data:
             return True
     except Exception as e:
         log.error(f"[auth] Ticket-check: {e}")
 
     try:
-        if sb("applications").select("app_id").eq("creator_id", uid).limit(1).execute().data:
+        if service_sb("applications").select("app_id").eq("creator_id", uid).limit(1).execute().data:
             return True
     except Exception as e:
         log.error(f"[auth] Application-check: {e}")
 
     try:
         # [FIX MEDIUM] NULL-Check vor .contains() um unerwartete Ergebnisse zu vermeiden
-        if (sb("tickets").select("ticket_id")
+        if (service_sb("tickets").select("ticket_id")
                 .not_.is_("added_users", "null")
                 .contains("added_users", [uid])
                 .limit(1)
@@ -616,6 +1058,53 @@ def can_see_moderation(user: dict, server_id: str) -> bool:
 def has_moderation_access(user: dict) -> bool:
     return any(can_see_moderation(user, sid) for sid in _load_all_server_ids())
 
+
+def _dashboard_access_rank(user: dict, server_id: str) -> int:
+    """Mirror Discord-role access into the compact RLS access directory."""
+    if _is_mbl(user):
+        return 3
+    roles = _get_user_roles_for_server(user, server_id)
+    if not roles:
+        return 0
+    ticket_perms = _load_ticket_server_perms(server_id)
+    app_perms = _load_app_server_perms(server_id)
+    if roles & (set(ticket_perms["web_admin_role_ids"]) | set(app_perms["web_admin_role_ids"])):
+        return 2
+    if roles & set(app_perms["staff_role_ids"]):
+        return 1
+    for staff_role_ids in _load_module_staff_map(server_id).values():
+        if roles & set(staff_role_ids):
+            return 1
+    return 0
+
+
+def _sync_dashboard_server_access(user: dict) -> bool:
+    """Provision RLS membership rows after a verified Discord role refresh."""
+    auth_user_id = user.get("auth_user_id")
+    if not auth_user_id:
+        return False
+    try:
+        server_ids = set((user.get("server_roles") or {}).keys())
+        if _is_mbl(user):
+            server_ids.update(_load_all_server_ids())
+        service_sb("dashboard_server_access").delete().eq(
+            "auth_user_id", auth_user_id
+        ).execute()
+        rows = [
+            {
+                "auth_user_id": auth_user_id,
+                "server_id": server_id,
+                "role_rank": _dashboard_access_rank(user, server_id),
+            }
+            for server_id in sorted(server_ids)
+        ]
+        if rows:
+            service_sb("dashboard_server_access").insert(rows).execute()
+        return True
+    except Exception as exc:
+        log.warning("[rls] Serverzugriffe konnten nicht synchronisiert werden: %s", exc)
+        return False
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Auth Decorator
 # ══════════════════════════════════════════════════════════════════════════════
@@ -671,6 +1160,7 @@ def ensure_fresh_roles():
         "server_roles":     new_server_roles,
         "_roles_loaded_at": time.time(),
     }
+    _sync_dashboard_server_access(session["user"])
     session.modified = True
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -691,6 +1181,31 @@ def index():
 def login():
     if "user" in session:
         return redirect(url_for("dashboard"))
+    if DASHBOARD_AUTH_MODE == "supabase":
+        if not SUPABASE_PUBLIC_KEY or not _DASHBOARD_TOKEN_ENCRYPTION_KEY:
+            return render_template(
+                "login.html",
+                error="Supabase Auth ist nicht vollständig konfiguriert.",
+                oauth_url=None,
+            )
+        try:
+            auth_client = _new_public_auth_client()
+            oauth = auth_client.auth.sign_in_with_oauth({
+                "provider": "discord",
+                "options": {"redirect_to": f"{WEB_BASE_URL}/auth/callback", "scopes": "identify"},
+            })
+            verifier = auth_client.auth._storage.get_item(
+                f"{auth_client.auth._storage_key}-code-verifier"
+            )
+            if not verifier:
+                raise RuntimeError("PKCE-Verifier wurde nicht erstellt.")
+            session["supabase_pkce_verifier"] = verifier
+            session["dashboard_auth_flow"] = "supabase"
+            return render_template("login.html", oauth_url=oauth.url, error=None)
+        except Exception as exc:
+            log.error("[auth] Supabase-OAuth konnte nicht gestartet werden: %s", exc)
+            return render_template("login.html", error="Anmeldung konnte nicht gestartet werden.", oauth_url=None)
+
     if not CLIENT_ID or not CLIENT_SECRET:
         return render_template("login.html", error="Konfigurationsfehler.", oauth_url=None)
     state = secrets.token_urlsafe(16)
@@ -707,6 +1222,8 @@ def login():
 
 @app.route("/auth/callback")
 def auth_callback():
+    if session.get("dashboard_auth_flow") == "supabase":
+        return _supabase_auth_callback()
     state = request.args.get("state", "")
     if state != session.pop("oauth_state", ""):
         return render_template("login.html", error="Ungültiger State.", oauth_url=None)
@@ -731,6 +1248,78 @@ def auth_callback():
     if not discord_user or "id" not in discord_user:
         return render_template("login.html", error="Profil konnte nicht geladen werden.", oauth_url=None)
 
+    return _complete_dashboard_login(discord_user)
+
+
+def _supabase_auth_callback():
+    """Finish Discord OAuth through Supabase and retain its user JWT server-side."""
+    if "error" in request.args:
+        session.pop("dashboard_auth_flow", None)
+        session.pop("supabase_pkce_verifier", None)
+        return render_template(
+            "login.html",
+            error=request.args.get("error_description", "Zugriff verweigert."),
+            oauth_url=None,
+        )
+    code = request.args.get("code", "")
+    verifier = session.pop("supabase_pkce_verifier", "")
+    session.pop("dashboard_auth_flow", None)
+    if not code or not verifier:
+        return render_template("login.html", error="Ungültige oder abgelaufene Anmeldung.", oauth_url=None)
+    try:
+        auth_client = _new_public_auth_client()
+        auth_response = auth_client.auth.exchange_code_for_session({
+            "auth_code": code,
+            "code_verifier": verifier,
+        })
+        auth_session = auth_response.session
+        if not auth_session:
+            raise RuntimeError("Supabase hat keine Sitzung zurückgegeben.")
+        user_response = auth_client.auth.get_user(auth_session.access_token)
+        auth_user = getattr(user_response, "user", None)
+        discord_user = _discord_identity_from_supabase_user(auth_user)
+        if not discord_user:
+            raise RuntimeError("Discord-Identität fehlt in der Supabase-Sitzung.")
+        return _complete_dashboard_login(
+            discord_user,
+            auth_user_id=str(getattr(auth_user, "id", "") or ""),
+            auth_session=auth_session,
+        )
+    except Exception as exc:
+        log.warning("[auth] Supabase Callback fehlgeschlagen: %s", exc)
+        return render_template("login.html", error="Anmeldung konnte nicht abgeschlossen werden.", oauth_url=None)
+
+
+def _discord_identity_from_supabase_user(auth_user) -> dict | None:
+    """Read provider identity data, never mutable user_metadata, for access checks."""
+    if auth_user is None:
+        return None
+    identities = getattr(auth_user, "identities", None) or []
+    for identity in identities:
+        provider = getattr(identity, "provider", None)
+        data = getattr(identity, "identity_data", None)
+        if isinstance(identity, dict):
+            provider = provider or identity.get("provider")
+            data = data or identity.get("identity_data")
+        if provider != "discord" or not isinstance(data, dict):
+            continue
+        discord_id = str(data.get("provider_id") or data.get("sub") or "")
+        if not discord_id:
+            continue
+        username = data.get("global_name") or data.get("full_name") or data.get("user_name") or discord_id
+        return {
+            "id": discord_id,
+            "username": str(username),
+            "global_name": str(data.get("global_name") or username),
+            "avatar_url": data.get("avatar_url"),
+        }
+    return None
+
+
+def _complete_dashboard_login(discord_user: dict, *, auth_user_id: str | None = None,
+                              auth_session=None):
+    """Apply Discord authorization, then create the browser and RLS sessions."""
+
     uid  = discord_user["id"]
     av   = discord_user.get("avatar")
     disc = int(discord_user.get("discriminator") or 0) % 5
@@ -750,18 +1339,54 @@ def auth_callback():
             display_name = m["nick"]
             break
 
-    session["user"] = {
+    dashboard_user = {
         "id":               uid,
         "username":         discord_user.get("global_name") or discord_user.get("username", "?"),
         "display_name":     display_name,
-        "avatar":           (f"https://cdn.discordapp.com/avatars/{uid}/{av}.png?size=64"
-                             if av else f"https://cdn.discordapp.com/embed/avatars/{disc}.png"),
+        "avatar":           (discord_user.get("avatar_url")
+                             or (f"https://cdn.discordapp.com/avatars/{uid}/{av}.png?size=64"
+                                 if av else f"https://cdn.discordapp.com/embed/avatars/{disc}.png")),
         "server_roles":     server_roles,
         "_roles_loaded_at": time.time(),
     }
+    if auth_user_id:
+        dashboard_user["auth_user_id"] = auth_user_id
+
+    if DASHBOARD_AUTH_MODE == "supabase" and (not auth_user_id or auth_session is None):
+        log.error("[auth] RLS-Anmeldung ohne Supabase-Identität abgelehnt.")
+        return render_template("login.html", error="Anmeldung konnte nicht gesichert werden.", oauth_url=None)
+
+    # Rotate the signed cookie after OAuth to prevent session fixation.  The
+    # database record gives administrators a server-side revoke switch and a
+    # durable count of the people who have used the dashboard.
+    next_url = session.pop("next", None)
+    session.clear()
+    session.permanent = True
+    session["user"] = dashboard_user
+    identity_saved = _upsert_dashboard_user(dashboard_user, is_login=True)
+    access_synced = _sync_dashboard_server_access(dashboard_user)
+    if DASHBOARD_AUTH_MODE == "supabase" and (not identity_saved or not access_synced):
+        session.clear()
+        return render_template(
+            "login.html",
+            error="Die Dashboard-Berechtigungen konnten nicht gespeichert werden.",
+            oauth_url=None,
+        )
+    persistent_session_id = _create_dashboard_session(dashboard_user, auth_session)
+    if persistent_session_id:
+        session["dashboard_session_id"] = persistent_session_id
+        session["_dashboard_session_touched_at"] = time.time()
+    elif DASHBOARD_AUTH_MODE == "supabase":
+        session.clear()
+        return render_template(
+            "login.html",
+            error="Die sichere Dashboard-Sitzung konnte nicht erstellt werden.",
+            oauth_url=None,
+        )
+    else:
+        session["dashboard_identity_store_unavailable"] = True
 
     # [FIX CRITICAL] Sicher aus session["next"] redirect – nur same-origin
-    next_url = session.pop("next", None)
     if next_url:
         parsed = url_parse(next_url)
         wb_parsed = url_parse(WEB_BASE_URL)
@@ -773,6 +1398,7 @@ def auth_callback():
 
 @app.route("/logout")
 def logout():
+    _revoke_dashboard_session(session.get("dashboard_session_id"))
     session.clear()
     return redirect(url_for("login"))
 
@@ -792,7 +1418,8 @@ def tickets():
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     return render_template("dashboard.html",
         user=user, active_tab="tickets", server_id=server_id,
-        moderation_access=has_moderation_access(user))
+        moderation_access=has_moderation_access(user),
+        is_mbl=_is_mbl(user))
 
 @app.route("/dashboard/applications")
 @login_required
@@ -801,7 +1428,8 @@ def applications():
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     return render_template("dashboard.html",
         user=user, active_tab="applications", server_id=server_id,
-        moderation_access=has_moderation_access(user))
+        moderation_access=has_moderation_access(user),
+        is_mbl=_is_mbl(user))
 
 @app.route("/dashboard/moderation")
 @login_required
@@ -815,7 +1443,7 @@ def moderation():
                                msg="Du hast keine Berechtigung für Moderationslogs."), 403
     return render_template("dashboard.html",
         user=user, active_tab="moderation", server_id=server_id,
-        moderation_access=True)
+        moderation_access=True, is_mbl=_is_mbl(user))
 
 @app.route("/dashboard/tickets/<int:ticket_id>")
 @login_required
@@ -837,7 +1465,12 @@ def application_detail(app_id):
 @login_required
 def user_profile_page():
     user = session["user"]
-    return render_template("user_profile.html", user=user)
+    return render_template(
+        "user_profile.html",
+        user=user,
+        is_mbl=_is_mbl(user),
+        moderation_access=has_moderation_access(user),
+    )
 
 def _first_accessible_server(user: dict) -> str:
     server_roles = user.get("server_roles") or {}
@@ -848,6 +1481,18 @@ def _first_accessible_server(user: dict) -> str:
 # ══════════════════════════════════════════════════════════════════════════════
 # API: /api/guild
 # ══════════════════════════════════════════════════════════════════════════════
+
+@app.route("/api/dashboard/stats")
+@login_required
+def api_dashboard_stats():
+    """Expose only aggregate dashboard adoption data to the owner account."""
+    user = session["user"]
+    if not _is_mbl(user):
+        return jsonify({"error": "Kein Zugriff"}), 403
+    population = _dashboard_population()
+    if population is None:
+        return jsonify({"error": "Dashboard-Statistik ist noch nicht verfügbar"}), 503
+    return jsonify(population)
 
 @app.route("/api/guild")
 @login_required
@@ -881,7 +1526,11 @@ def api_guild():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
+    all_servers = _enrich([{"server_id": sid} for sid in _load_all_server_ids()])
     return jsonify({
+        # `servers` is the unified source for navigation and setup.  The two
+        # feature-specific lists stay for backwards-compatible ticket/app views.
+        "servers": all_servers,
         "ticket_servers": _enrich(ticket_rows),
         "app_servers":    _enrich(app_rows),
         "moderation_servers": _enrich(
@@ -1588,6 +2237,7 @@ def api_refresh_roles():
         for sid in (user.get("server_roles") or {}):
             _member_cache.pop(f"{sid}:{uid}", None)
         _perm_cache.pop("all_server_ids", None)
+        _guild_cache.clear()
 
     new_server_roles = _build_server_roles(uid)
     session["user"] = {
@@ -1595,6 +2245,7 @@ def api_refresh_roles():
         "server_roles":     new_server_roles,
         "_roles_loaded_at": time.time(),
     }
+    _sync_dashboard_server_access(session["user"])
     session.modified = True
 
     return jsonify({
@@ -1622,8 +2273,8 @@ def api_debug_servers():
 
     all_ids = _load_all_server_ids()
     server_roles = user.get("server_roles") or {}
-    bot_guilds = []
-    if BOT_TOKEN:
+    bot_guilds = list(_runtime_guilds().values())
+    if not bot_guilds and BOT_TOKEN:
         try:
             guilds = _bot_get("/users/@me/guilds")
             if isinstance(guilds, list):

@@ -76,7 +76,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
     @login_required
     def setup_overview():
         user = session["user"]
-        return render_template("setup_overview.html", user=user)
+        return render_template("setup_overview.html", user=user, is_mbl=_is_mbl(user))
 
     # ── GET /dashboard/setup/tickets ─────────────────────────────────────────
     @app.route("/dashboard/setup/tickets")
@@ -561,8 +561,22 @@ def _get_all_known_server_ids():
         sb  = get_supabase()
         ids = set()
 
-        # 1. Bot-Guilds direkt von Discord laden
+        # 1. Prefer discord.py's gateway cache.  `/users/@me/guilds` is an
+        # OAuth-user endpoint and is not reliable as the sole source for a bot
+        # token, which previously made servers disappear from the setup page.
         bot_guild_ids = set()
+        try:
+            from .app import get_bot_instance
+            bot = get_bot_instance()
+            for guild in (getattr(bot, "guilds", ()) if bot else ()):
+                guild_id = str(getattr(guild, "id", "") or "")
+                if guild_id:
+                    bot_guild_ids.add(guild_id)
+                    ids.add(guild_id)
+        except Exception as exc:
+            log.debug(f"[setup] Gateway-Guilds nicht verfügbar: {exc}")
+
+        # 2. REST fallback for standalone setup usage before the bot is ready.
         if BOT_TOKEN:
             try:
                 import requests as req_lib
@@ -579,20 +593,20 @@ def _get_all_known_server_ids():
                             if gid:
                                 bot_guild_ids.add(gid)
                                 ids.add(gid)
-                        log.info(f"[setup] Bot ist auf {len(bot_guild_ids)} Guilds (Discord API)")
+                        log.info(f"[setup] Bot ist auf {len(bot_guild_ids)} Guilds (Gateway/Discord API)")
                 else:
                     log.warning(f"[setup] Bot-Guilds API fehlgeschlagen: {r.status_code}")
             except Exception as e:
                 log.error(f"[setup] Bot-Guilds laden fehlgeschlagen: {e}")
 
-        # 2. DB-Tabellen durchsuchen
+        # 3. DB-Tabellen durchsuchen
         server_id_tables = [
             "ticket_servers", "application_servers",
             "voice_creator_config", "raid_ignored_roles",
-            "birthdays", "minecraft_names",
+            "birthdays", "minecraft_names", "votings",
         ]
         guild_id_tables = [
-            "settings", "stream_notifications_config",
+            "settings", "stream_notifications_config", "role_modules",
         ]
         db_ids = set()
         for table in server_id_tables:
