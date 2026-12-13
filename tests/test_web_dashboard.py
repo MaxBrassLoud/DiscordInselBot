@@ -182,6 +182,14 @@ def test_dashboard_uses_dedicated_secure_cookie_settings():
     assert web.app.config["PERMANENT_SESSION_LIFETIME"].days >= 1
 
 
+def test_favicon_is_available_at_the_browser_default_url():
+    response = web.app.test_client().get("/favicon.ico")
+
+    assert response.status_code == 200
+    assert response.mimetype == "image/x-icon"
+    assert response.data[:4] == b"\x00\x00\x01\x00"
+
+
 def test_render_external_url_replaces_an_accidental_loopback_url(monkeypatch):
     monkeypatch.setenv("WEB_BASE_URL", "http://localhost:3000")
     monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://discordinselbot.onrender.com/")

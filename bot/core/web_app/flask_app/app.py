@@ -31,7 +31,7 @@ import requests
 from supabase import ClientOptions, create_client
 from flask import (
     Flask, render_template, redirect, url_for,
-    request, session, jsonify, g,
+    request, session, jsonify, g, send_from_directory,
 )
 from bot.core.supabase_client import (
     bind_user_access_token,
@@ -1317,6 +1317,12 @@ def ensure_fresh_roles():
 # ══════════════════════════════════════════════════════════════════════════════
 # Login / OAuth
 # ══════════════════════════════════════════════════════════════════════════════
+
+@app.route("/favicon.ico")
+def favicon():
+    """Serve the site icon at the browser's conventional root URL."""
+    return send_from_directory(app.static_folder, "favicon.ico", mimetype="image/x-icon")
+
 
 @app.route("/")
 def index():
