@@ -182,6 +182,29 @@ def test_dashboard_uses_dedicated_secure_cookie_settings():
     assert web.app.config["PERMANENT_SESSION_LIFETIME"].days >= 1
 
 
+def test_feature_board_sidebar_link_is_only_rendered_for_mbl():
+    user = {
+        "id": "owner", "username": "owner", "display_name": "Owner",
+        "avatar": "https://cdn.example.test/avatar.png",
+    }
+    contexts = (
+        ("dashboard.html", {
+            "user": user, "active_tab": "tickets", "server_id": "guild-1",
+            "moderation_access": False,
+        }),
+        ("user_profile.html", {"user": user, "moderation_access": False}),
+        ("overview.html", {
+            "user": user, "server_id": "guild-1", "moderation_access": False,
+        }),
+    )
+    for template_name, context in contexts:
+        with web.app.test_request_context("/dashboard"):
+            owner_html = web.render_template(template_name, **context, is_mbl=True)
+            other_html = web.render_template(template_name, **context, is_mbl=False)
+        assert 'href="/dashboard/features"' in owner_html
+        assert 'href="/dashboard/features"' not in other_html
+
+
 def test_favicon_is_available_at_the_browser_default_url():
     response = web.app.test_client().get("/favicon.ico")
 

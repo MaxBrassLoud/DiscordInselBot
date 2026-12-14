@@ -20,7 +20,7 @@ from bot.utils.logger import get_logger
 
 log = get_logger("feature_suggest_web")
 
-MBL_ID = os.getenv("MBL", "")
+MBL_ID = os.getenv("MBL_DISCORD_ID", "").strip() or os.getenv("MBL", "").strip()
 
 STATUSES   = ["proposed", "accepted", "in_progress", "done", "rejected"]
 PRIORITIES = ["important", "normal", "can_wait", "bug"]

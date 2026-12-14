@@ -1577,6 +1577,7 @@ def dashboard():
         user=user,
         server_id=server_id,
         moderation_access=has_moderation_access(user),
+        is_mbl=_is_mbl(user),
     )
 
 @app.route("/dashboard/tickets")
