@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Insel Bot – Der Discord-Bot für deinen Minecraft-Clan</title>
   <meta name="description" content="Tickets, Bewerbungen, Events, Spieleabende und mehr – alles für den Insel-Clan.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
 <body class="home-body">
@@ -39,6 +39,9 @@
     <a href="#dashboard" class="nav-link">Dashboard</a>
     <a href="{{ url_for('privacy_policy') }}" class="nav-link">Datenschutz</a>
     <a href="{{ url_for('imprint') }}" class="nav-link">Impressum</a>
+    <button type="button" class="theme-button nav-theme" data-theme-toggle aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span>
+    </button>
     {% if user %}
       <a href="{{ url_for('dashboard') }}" class="nav-cta">Dashboard öffnen →</a>
     {% else %}
@@ -78,26 +81,6 @@
     <a href="#features" class="btn-outline">Features ansehen</a>
   </div>
 </section>
-
-<!-- Stats -->
-<div class="stats-row">
-  <div class="stat-item">
-    <div class="stat-num">13</div>
-    <div class="stat-label">Module</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-num">24/7</div>
-    <div class="stat-label">Online</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-num">∞</div>
-    <div class="stat-label">Tickets</div>
-  </div>
-  <div class="stat-item">
-    <div class="stat-num">100%</div>
-    <div class="stat-label">Kostenlos</div>
-  </div>
-</div>
 
 <!-- Features -->
 <section class="section" id="features">

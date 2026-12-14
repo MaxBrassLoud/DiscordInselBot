@@ -1566,7 +1566,14 @@ def logout():
 @app.route("/dashboard")
 @login_required
 def dashboard():
-    return redirect(url_for("tickets"))
+    user = session["user"]
+    server_id = request.args.get("server_id") or _first_accessible_server(user)
+    return render_template(
+        "overview.html",
+        user=user,
+        server_id=server_id,
+        moderation_access=has_moderation_access(user),
+    )
 
 @app.route("/dashboard/tickets")
 @login_required
@@ -1650,6 +1657,143 @@ def api_dashboard_stats():
     if population is None:
         return jsonify({"error": "Dashboard-Statistik ist noch nicht verfügbar"}), 503
     return jsonify(population)
+
+
+@app.route("/api/dashboard/overview")
+@login_required
+def api_dashboard_overview():
+    """Return the already-authorized operational data used by the home view.
+
+    This deliberately builds on the same row-level checks as the detailed
+    ticket and application endpoints.  The overview is a convenience view,
+    never a broader authorization surface.
+    """
+    user = session["user"]
+    server_id = request.args.get("server_id") or _first_accessible_server(user)
+
+    if not server_id:
+        return jsonify({
+            "server": None,
+            "counts": {"open_tickets": 0, "open_applications": 0},
+            "events": [],
+            "activity": [],
+        })
+
+    server_roles = user.get("server_roles") or {}
+    if not _is_mbl(user) and server_id not in server_roles:
+        return jsonify({"error": "Kein Zugriff auf diesen Server"}), 403
+
+    guild = _cached_guild(server_id)
+    server = {
+        "id": server_id,
+        "name": (guild or {}).get("name") or server_id,
+        "icon": _guild_icon_url(guild),
+    }
+
+    try:
+        ticket_rows = (
+            sb("tickets")
+            .select("ticket_id,title,module,status,creator_id,added_users,created_at")
+            .eq("server_id", server_id)
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+            .data
+            or []
+        )
+        application_rows = (
+            sb("applications")
+            .select("app_id,creator_id,creator_name,minecraft_name,status,created_at")
+            .eq("server_id", server_id)
+            .order("created_at", desc=True)
+            .limit(100)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        log.error("[api_dashboard_overview] DB-Fehler: %s", exc)
+        return jsonify({"error": "Übersichtsdaten konnten nicht geladen werden."}), 503
+
+    visible_tickets = [
+        row for row in ticket_rows if can_see_ticket(user, row, server_id)
+    ]
+    visible_applications = [
+        row for row in application_rows if can_see_application(user, row, server_id)
+    ]
+
+    def _is_open(value: object) -> bool:
+        return str(value or "").lower() in {"open", "pending"}
+
+    activity = [
+        {
+            "type": "ticket",
+            "id": row.get("ticket_id"),
+            "title": row.get("title") or f"Ticket #{row.get('ticket_id')}",
+            "status": row.get("status") or "open",
+            "status_label": "Offen" if _is_open(row.get("status")) else "Geschlossen",
+            "created_at": (row.get("created_at") or "")[:10],
+        }
+        for row in visible_tickets
+        if _is_open(row.get("status"))
+    ] + [
+        {
+            "type": "application",
+            "id": row.get("app_id"),
+            "title": row.get("creator_name") or f"Bewerbung #{row.get('app_id')}",
+            "status": row.get("status") or "pending",
+            "status_label": "Ausstehend" if _is_open(row.get("status")) else str(row.get("status") or "Unbekannt"),
+            "created_at": (row.get("created_at") or "")[:10],
+        }
+        for row in visible_applications
+        if _is_open(row.get("status"))
+    ]
+    activity.sort(key=lambda row: row.get("created_at") or "", reverse=True)
+
+    # Event data is supplementary.  Older deployments may not have migrated
+    # it yet, so it must not block staff from their ticket/application view.
+    events = []
+    try:
+        event_rows = (
+            sb("events")
+            .select("id,title,description,start_time,status,archived")
+            .eq("guild_id", server_id)
+            .eq("archived", False)
+            .limit(25)
+            .execute()
+            .data
+            or []
+        )
+        status_labels = {
+            "upcoming": "Geplant",
+            "live": "Live",
+            "postponed": "Verschoben",
+            "finished": "Beendet",
+        }
+        events = [
+            {
+                "id": row.get("id"),
+                "title": row.get("title") or "Unbenanntes Event",
+                "description": row.get("description") or "",
+                "start_time": row.get("start_time") or "",
+                "status_label": status_labels.get(str(row.get("status") or "").lower(), row.get("status") or "Geplant"),
+            }
+            for row in event_rows
+            if str(row.get("status") or "upcoming").lower() in {"upcoming", "live", "postponed"}
+        ]
+        events.sort(key=lambda row: row["start_time"] or "~")
+    except Exception as exc:
+        log.info("[api_dashboard_overview] Eventdaten nicht verfügbar: %s", exc)
+
+    return jsonify({
+        "server": server,
+        "counts": {
+            "open_tickets": sum(_is_open(row.get("status")) for row in visible_tickets),
+            "open_applications": sum(_is_open(row.get("status")) for row in visible_applications),
+        },
+        "events": events[:1],
+        "activity": activity[:6],
+    })
 
 @app.route("/api/guild")
 @login_required

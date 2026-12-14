@@ -43,11 +43,48 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from flask import (
-    jsonify, render_template_string, request, redirect, session, Response
+    jsonify, render_template_string as _flask_render_template_string,
+    request, redirect, session, Response,
 )
 
 import logging
 log = logging.getLogger("voting_routes")
+
+
+# Voting pages are historical inline templates because some are also public
+# capability pages.  Keep that delivery model, but inject the shared visual
+# foundation at render time so they inherit the same accessible, persistent
+# Digital Botanical theme as the Flask templates without touching their voting
+# protocol or authorization logic.
+_VOTING_THEME_BRIDGE = r"""
+<script src="/static/js/theme.js"></script>
+<link rel="stylesheet" href="/static/css/main.css">
+<style data-voting-theme-bridge>
+  :root {
+    --bg: #f0f7f3 !important; --surface: #ffffff !important;
+    --card: #ffffff !important; --card2: #e7f2eb !important;
+    --border: #d5e5dc !important; --border2: #b8d1c1 !important;
+    --text: #102b20 !important; --sub: #60756a !important;
+    --dim: #799084 !important; --accent: #6366f1 !important;
+    --accent2: #4f46e5 !important; --green: #008c45 !important;
+    --green2: #008c45 !important; --gold: #f59e0b !important;
+    --red: #dc2626 !important;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1813 !important; --surface: #16271e !important;
+    --card: #192a21 !important; --card2: #22382b !important;
+    --border: #30483a !important; --border2: #456251 !important;
+    --text: #edf8f1 !important; --sub: #a1b8aa !important;
+    --dim: #779084 !important;
+  }
+</style>"""
+
+
+def render_template_string(source: str, *args, **kwargs):
+    """Render a legacy voting template with the shared theme assets attached."""
+    if "</head>" in source and "data-voting-theme-bridge" not in source:
+        source = source.replace("</head>", _VOTING_THEME_BRIDGE + "</head>", 1)
+    return _flask_render_template_string(source, *args, **kwargs)
 
 VOTER_SALT   = os.getenv("VOTER_SALT", "")
 if not VOTER_SALT:
@@ -1148,16 +1185,17 @@ body{font-family:'Space Grotesk',sans-serif;}
     Dashboard
   </a>
   <span class="topbar-sep">/</span>
-  <span class="topbar-title">🗳️ Voting Manager</span>
-  <div style="margin-left:auto;display:flex;gap:8px;">
-    <a href="/dashboard/voting-creator" class="btn btn-ghost" style="font-size:.8rem;">✏️ Creator</a>
-    <a href="/tools/keygen" target="_blank" class="btn btn-ghost" style="font-size:.8rem;">🔑 Key-Generator</a>
+  <span class="topbar-title">Voting Manager</span>
+  <button type="button" class="theme-button" data-theme-toggle aria-pressed="false" style="margin-left:auto;"><span data-theme-label>Dunkel</span></button>
+  <div style="display:flex;gap:8px;">
+    <a href="/dashboard/voting-creator" class="btn btn-ghost" style="font-size:.8rem;">Creator</a>
+    <a href="/tools/keygen" target="_blank" class="btn btn-ghost" style="font-size:.8rem;">Key-Generator</a>
   </div>
 </div>
 
 <div class="mgr-wrap">
   <div class="section-hd">
-    <h2>Alle Abstimmungen</h2>
+    <div><p class="tool-eyebrow">Abstimmungsverwaltung</p><h2>Abstimmungen im Überblick</h2><p class="tool-subtitle">Durchsuche, starte und verwalte vorhandene Abstimmungen an einem Ort.</p></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
       <input class="search-inp" id="searchInp" placeholder="🔍 Suchen..." oninput="renderList()">
       <button class="btn btn-green" onclick="location.href='/dashboard/voting-creator'">+ Neue Abstimmung</button>
@@ -1793,15 +1831,17 @@ body { font-family: 'Space Grotesk', sans-serif; }
     Dashboard
   </a>
   <span class="topbar-sep">/</span>
-  <span class="topbar-title">🗳️ Abstimmungs-Creator</span>
-  <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
-    <a href="/dashboard/voting-manager" style="background:var(--bg-surface);border:1px solid var(--border2);color:var(--text2);padding:5px 12px;border-radius:var(--r-sm);font-size:.78rem;font-weight:600;text-decoration:none;transition:all .15s;" onmouseover="this.style.borderColor='var(--green2)'" onmouseout="this.style.borderColor='var(--border2)'">📊 Manager</a>
-    <a href="/tools/keygen" target="_blank" style="background:var(--bg-surface);border:1px solid var(--border2);color:var(--text2);padding:5px 12px;border-radius:var(--r-sm);font-size:.78rem;font-weight:600;text-decoration:none;transition:all .15s;" onmouseover="this.style.borderColor='var(--green2)'" onmouseout="this.style.borderColor='var(--border2)'">🔑 Keys</a>
+  <span class="topbar-title">Abstimmungs-Creator</span>
+  <button type="button" class="theme-button" data-theme-toggle aria-pressed="false" style="margin-left:auto;"><span data-theme-label>Dunkel</span></button>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <a href="/dashboard/voting-manager" style="background:var(--bg-surface);border:1px solid var(--border2);color:var(--text2);padding:5px 12px;border-radius:var(--r-sm);font-size:.78rem;font-weight:600;text-decoration:none;transition:all .15s;" onmouseover="this.style.borderColor='var(--green2)'" onmouseout="this.style.borderColor='var(--border2)'">Manager</a>
+    <a href="/tools/keygen" target="_blank" style="background:var(--bg-surface);border:1px solid var(--border2);color:var(--text2);padding:5px 12px;border-radius:var(--r-sm);font-size:.78rem;font-weight:600;text-decoration:none;transition:all .15s;" onmouseover="this.style.borderColor='var(--green2)'" onmouseout="this.style.borderColor='var(--border2)'">Keys</a>
     <span style="font-size:.75rem;color:var(--text3);">Nur für MBL</span>
   </div>
 </div>
 
 <div class="creator-wrap">
+  <header class="creator-intro"><p class="tool-eyebrow">Abstimmungswerkstatt</p><h1>Fragen mit <span>Struktur</span> erstellen.</h1><p class="tool-subtitle">Datei, Fragen, Rollenfilter und Ergebnisdarstellung bleiben in einem fokussierten Bearbeitungsbereich.</p></header>
   <div class="creator-grid">
 
     <div>

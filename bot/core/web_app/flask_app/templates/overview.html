@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#008C45">
+  <title>Übersicht – Insel Bot</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+</head>
+<body class="app-body">
+  <div class="app-shell">
+    <aside class="app-sidebar" id="appSidebar" aria-label="Hauptnavigation">
+      <a class="app-brand" href="{{ url_for('index') }}" aria-label="Insel Bot Startseite">
+        <img src="{{ url_for('static', filename='assets/logo.jpg') }}" alt="" onerror="this.style.display='none'">
+        <span>Insel <b>Bot</b></span>
+      </a>
+
+      <div class="sidebar-server-picker">
+        <label for="sidebarServer">Aktiver Server</label>
+        <select id="sidebarServer" aria-label="Aktiven Discord-Server auswählen">
+          <option value="">Server werden geladen …</option>
+        </select>
+      </div>
+
+      <nav class="app-nav">
+        <p class="app-nav-label">Arbeitsbereich</p>
+        <a class="app-nav-link active" href="{{ url_for('dashboard', server_id=server_id) if server_id else url_for('dashboard') }}" aria-current="page">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          Übersicht
+        </a>
+        <a class="app-nav-link" href="{{ url_for('tickets', server_id=server_id) if server_id else url_for('tickets') }}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/><path d="M13 6v2m0 8v2"/></svg>
+          Tickets
+        </a>
+        <a class="app-nav-link" href="{{ url_for('applications', server_id=server_id) if server_id else url_for('applications') }}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5h6M9 3h6v4H9z"/><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 12h8m-8 4h5"/></svg>
+          Bewerbungen
+        </a>
+        {% if moderation_access %}
+        <a class="app-nav-link" href="{{ url_for('moderation', server_id=server_id) if server_id else url_for('moderation') }}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          Moderation
+        </a>
+        {% endif %}
+
+        <p class="app-nav-label">Verwaltung</p>
+        <a class="app-nav-link" href="{{ url_for('setup_overview') }}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2 2-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V20h-2.8v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06-2-2 .06-.06A1.7 1.7 0 0 0 7.52 15a1.7 1.7 0 0 0-1.55-1H5.9v-2.8H6a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2-2 .06.06a1.7 1.7 0 0 0 1.88.34 1.7 1.7 0 0 0 1-1.55V4.9h2.8V5a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06 2 2-.06.06a1.7 1.7 0 0 0-.34 1.88 1.7 1.7 0 0 0 1.55 1h.09V14h-.09a1.7 1.7 0 0 0-1.55 1Z"/></svg>
+          Konfiguration
+        </a>
+        <a class="app-nav-link" href="{{ url_for('user_profile_page') }}">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+          Nutzer
+        </a>
+      </nav>
+
+      <div class="app-sidebar-footer">
+        <img class="app-user-avatar" src="{{ user.avatar }}" alt="" onerror="this.onerror=null;this.src='{{ url_for('static', filename='assets/server-placeholder.svg') }}'">
+        <span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span>
+        <a href="{{ url_for('logout') }}" class="icon-action" title="Abmelden" aria-label="Abmelden">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M13 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg>
+        </a>
+      </div>
+    </aside>
+
+    <main class="app-main">
+      <header class="app-topbar">
+        <button class="icon-action mobile-menu" type="button" data-sidebar-toggle aria-label="Navigation öffnen" aria-expanded="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+        </button>
+        <nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><strong>Übersicht</strong></nav>
+        <div class="topbar-actions">
+          <button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span></button>
+          <a class="topbar-profile" href="{{ url_for('user_profile_page') }}"><img src="{{ user.avatar }}" alt=""><span>{{ user.display_name or user.username }}</span></a>
+        </div>
+      </header>
+
+      <div class="app-content" id="overviewContent" aria-live="polite">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">Server-Arbeitsbereich</p>
+            <h1>Alles Wichtige, <span>auf einen Blick.</span></h1>
+            <p id="overviewSubtitle">Der Status deines ausgewählten Discord-Servers wird geladen.</p>
+          </div>
+          <div class="page-actions">
+            <a class="button button-secondary" id="openTickets" href="{{ url_for('tickets', server_id=server_id) if server_id else url_for('tickets') }}">Tickets öffnen</a>
+            <a class="button button-primary" id="openSetup" href="{{ url_for('setup_overview') }}">Konfigurieren</a>
+          </div>
+        </header>
+
+        <section class="overview-grid" aria-label="Serverübersicht">
+          <article class="overview-card server-spotlight" id="serverSpotlight">
+            <div class="card-kicker"><span class="status-pulse"></span>Serverstatus</div>
+            <div class="spotlight-content skeleton-content"><div class="skeleton-line wide"></div><div class="skeleton-line"></div></div>
+          </article>
+
+          <article class="overview-card next-event-card" id="nextEvent">
+            <div class="card-kicker accent-kicker">Nächstes Event</div>
+            <div class="skeleton-content"><div class="skeleton-line"></div><div class="skeleton-line short"></div></div>
+          </article>
+
+          <article class="overview-card metric-card"><span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg></span><span class="metric-label">Offene Tickets</span><strong id="openTicketsMetric">–</strong><a id="ticketsMetricLink" href="#">Zur Liste</a></article>
+          <article class="overview-card metric-card"><span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5h6M9 3h6v4H9z"/><rect x="4" y="5" width="16" height="16" rx="2"/></svg></span><span class="metric-label">Offene Bewerbungen</span><strong id="openApplicationsMetric">–</strong><a id="applicationsMetricLink" href="#">Verwalten</a></article>
+          <article class="overview-card metric-card"><span class="metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="metric-label">Zugriff</span><strong id="accessMetric">–</strong><span class="metric-caption">für diesen Server</span></article>
+
+          <article class="overview-card activity-card">
+            <div class="card-heading"><div><p class="card-kicker">Aktuelle Vorgänge</p><h2>Zuletzt eingegangen</h2></div><a id="activityLink" href="#">Alle anzeigen</a></div>
+            <div class="activity-list" id="activityList"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
+          </article>
+
+          <article class="overview-card attention-card">
+            <div class="card-heading"><div><p class="card-kicker">Nächste Schritte</p><h2>Im Blick behalten</h2></div></div>
+            <div id="attentionList" class="attention-list"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
+          </article>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div class="app-scrim" data-sidebar-scrim></div>
+  <nav class="mobile-bottom-nav" aria-label="Mobile Hauptnavigation">
+    <a class="active" href="{{ url_for('dashboard', server_id=server_id) if server_id else url_for('dashboard') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Übersicht</span></a>
+    <a href="{{ url_for('tickets', server_id=server_id) if server_id else url_for('tickets') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg><span>Tickets</span></a>
+    <a href="{{ url_for('applications', server_id=server_id) if server_id else url_for('applications') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5h6M9 3h6v4H9z"/><rect x="4" y="5" width="16" height="16" rx="2"/></svg><span>Bewerbungen</span></a>
+    <a href="{{ url_for('setup_overview') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg><span>Setup</span></a>
+  </nav>
+
+<script>
+  const CURRENT_SERVER_ID = {{ server_id | tojson }};
+  const CAN_SEE_MODERATION = {{ moderation_access | tojson }};
+
+  const esc = value => String(value ?? '').replace(/[&<>"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[char]));
+  const formatDate = value => {
+    if (!value) return 'Kein Zeitpunkt angegeben';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : new Intl.DateTimeFormat('de-DE', {dateStyle:'medium', timeStyle:'short'}).format(date);
+  };
+  const withServer = (path, id) => id ? `${path}?server_id=${encodeURIComponent(id)}` : path;
+
+  function setLinks(serverId) {
+    document.getElementById('openTickets').href = withServer('/dashboard/tickets', serverId);
+    document.getElementById('ticketsMetricLink').href = withServer('/dashboard/tickets', serverId);
+    document.getElementById('applicationsMetricLink').href = withServer('/dashboard/applications', serverId);
+    document.getElementById('activityLink').href = withServer('/dashboard/tickets', serverId);
+    document.getElementById('openSetup').href = serverId ? `/dashboard/setup?server_id=${encodeURIComponent(serverId)}` : '/dashboard/setup';
+  }
+
+  async function loadServers() {
+    const select = document.getElementById('sidebarServer');
+    try {
+      const response = await fetch('/api/guild');
+      const data = await response.json();
+      const servers = data.servers || [];
+      if (!response.ok || !servers.length) {
+        select.innerHTML = '<option value="">Kein zugänglicher Server</option>';
+        return;
+      }
+      select.innerHTML = servers.map(server => `<option value="${esc(server.server_id)}">${esc(server.guild_name)}</option>`).join('');
+      select.value = servers.some(server => server.server_id === CURRENT_SERVER_ID) ? CURRENT_SERVER_ID : servers[0].server_id;
+      select.addEventListener('change', () => { window.location.assign(withServer('/dashboard', select.value)); });
+    } catch (_) {
+      select.innerHTML = '<option value="">Server konnten nicht geladen werden</option>';
+    }
+  }
+
+  function renderActivity(items, serverId) {
+    const target = document.getElementById('activityList');
+    if (!items.length) {
+      target.innerHTML = '<div class="compact-empty"><strong>Keine offenen Vorgänge</strong><span>Neue Tickets und Bewerbungen erscheinen hier.</span></div>';
+      return;
+    }
+    target.innerHTML = items.map(item => {
+      const href = item.type === 'ticket'
+        ? `/dashboard/tickets/${encodeURIComponent(item.id)}?server_id=${encodeURIComponent(serverId)}`
+        : `/dashboard/applications/${encodeURIComponent(item.id)}?server_id=${encodeURIComponent(serverId)}`;
+      const type = item.type === 'ticket' ? 'Ticket' : 'Bewerbung';
+      return `<a class="activity-row" href="${href}"><span class="activity-marker ${item.type}"></span><span class="activity-copy"><strong>${esc(item.title)}</strong><small>${type} · ${esc(item.created_at || 'ohne Datum')}</small></span><span class="status-badge ${esc(item.status || 'open')}">${esc(item.status_label)}</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></a>`;
+    }).join('');
+  }
+
+  function renderAttention(data) {
+    const notices = [];
+    if (data.counts.open_tickets) notices.push({tone: 'warning', title: `${data.counts.open_tickets} offene${data.counts.open_tickets === 1 ? 's Ticket' : ' Tickets'}`, copy: 'Prüfe, ob eine Antwort oder ein Abschluss ansteht.'});
+    if (data.counts.open_applications) notices.push({tone: 'info', title: `${data.counts.open_applications} offene${data.counts.open_applications === 1 ? ' Bewerbung' : ' Bewerbungen'}`, copy: 'Ausstehende Entscheidungen sind zentral erreichbar.'});
+    if (!notices.length) notices.push({tone: 'success', title: 'Keine offenen Hinweise', copy: 'Für die verfügbaren Verwaltungsdaten ist aktuell keine Aktion erforderlich.'});
+    document.getElementById('attentionList').innerHTML = notices.map(item => `<div class="attention-item ${item.tone}"><span></span><div><strong>${esc(item.title)}</strong><p>${esc(item.copy)}</p></div></div>`).join('');
+  }
+
+  function renderOverview(data) {
+    const server = data.server;
+    if (!server) {
+      document.getElementById('overviewSubtitle').textContent = 'Wähle einen Server, für den du Verwaltungszugriff besitzt.';
+      document.getElementById('serverSpotlight').innerHTML = '<div class="card-kicker">Serverstatus</div><div class="compact-empty"><strong>Kein Server ausgewählt</strong><span>Über die Serverauswahl kannst du einen Arbeitsbereich öffnen.</span></div>';
+      document.getElementById('nextEvent').innerHTML = '<div class="card-kicker accent-kicker">Nächstes Event</div><div class="compact-empty"><strong>Keine Serverdaten</strong><span>Events werden nach der Auswahl angezeigt.</span></div>';
+      return;
+    }
+    setLinks(server.id);
+    document.getElementById('overviewSubtitle').textContent = `Aktuelle Verwaltungsdaten für ${server.name}.`;
+    document.getElementById('serverSpotlight').innerHTML = `<div class="card-kicker"><span class="status-pulse"></span>Serverstatus</div><div class="spotlight-content"><img class="server-avatar" src="${esc(server.icon || '/static/assets/server-placeholder.svg')}" alt=""><div><h2>${esc(server.name)}</h2><p>Dein Verwaltungszugriff für diesen Server ist aktiv.</p></div></div><div class="spotlight-footer"><span>Discord-Server</span><a href="${withServer('/dashboard/setup', server.id)}">Konfiguration öffnen <span aria-hidden="true">→</span></a></div>`;
+    document.getElementById('openTicketsMetric').textContent = data.counts.open_tickets;
+    document.getElementById('openApplicationsMetric').textContent = data.counts.open_applications;
+    document.getElementById('accessMetric').textContent = CAN_SEE_MODERATION ? 'Erweitert' : 'Aktiv';
+    const event = data.events[0];
+    document.getElementById('nextEvent').innerHTML = event
+      ? `<div class="card-kicker accent-kicker">Nächstes Event</div><div class="event-content"><span class="event-date">${esc(formatDate(event.start_time))}</span><h2>${esc(event.title)}</h2><p>${esc(event.description || 'Keine zusätzliche Beschreibung hinterlegt.')}</p><span class="event-status">${esc(event.status_label)}</span></div>`
+      : '<div class="card-kicker accent-kicker">Nächstes Event</div><div class="compact-empty"><strong>Kein kommendes Event</strong><span>Sobald ein Event geplant ist, erscheint es hier.</span></div>';
+    renderActivity(data.activity || [], server.id);
+    renderAttention(data);
+  }
+
+  async function loadOverview() {
+    try {
+      const response = await fetch(`/api/dashboard/overview${CURRENT_SERVER_ID ? `?server_id=${encodeURIComponent(CURRENT_SERVER_ID)}` : ''}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Übersicht konnte nicht geladen werden.');
+      renderOverview(data);
+    } catch (error) {
+      document.getElementById('overviewSubtitle').textContent = 'Die Verwaltungsdaten konnten gerade nicht geladen werden.';
+      document.getElementById('serverSpotlight').innerHTML = `<div class="card-kicker">Serverstatus</div><div class="compact-empty"><strong>Übersicht nicht verfügbar</strong><span>${esc(error.message)}</span></div>`;
+    }
+  }
+
+  function closeSidebar() {
+    document.body.classList.remove('sidebar-open');
+    document.querySelector('[data-sidebar-toggle]').setAttribute('aria-expanded', 'false');
+  }
+  document.querySelector('[data-sidebar-toggle]').addEventListener('click', () => {
+    const open = document.body.classList.toggle('sidebar-open');
+    document.querySelector('[data-sidebar-toggle]').setAttribute('aria-expanded', String(open));
+  });
+  document.querySelector('[data-sidebar-scrim]').addEventListener('click', closeSidebar);
+
+  loadServers();
+  loadOverview();
+</script>
+</body>
+</html>

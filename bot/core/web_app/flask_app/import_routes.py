@@ -520,7 +520,7 @@ _DASHBOARD_HTML = r"""<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TicketTool Import – Insel Bot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <script src="/static/js/theme.js"></script>
   <link rel="stylesheet" href="/static/css/main.css">
   <style>
     /* ── Layout ───────────────────────────── */

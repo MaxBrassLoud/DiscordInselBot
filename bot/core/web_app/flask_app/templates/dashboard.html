@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dashboard – Insel Bot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     /* ── Search Bar ─────────────────────────────────────────── */
@@ -155,38 +155,41 @@
 
   <nav class="sidebar-nav">
     <span class="nav-section-lbl">Navigation</span>
+    <a href="/dashboard{% if server_id %}?server_id={{ server_id }}{% endif %}" class="nav-item">
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Übersicht
+    </a>
     <a href="/dashboard/tickets{% if server_id %}?server_id={{ server_id }}{% endif %}"
        class="nav-item {% if active_tab == 'tickets' %}active{% endif %}">
-      <span class="nav-icon">🎫</span> Tickets
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg></span> Tickets
     </a>
     <a href="/dashboard/applications{% if server_id %}?server_id={{ server_id }}{% endif %}"
        class="nav-item {% if active_tab == 'applications' %}active{% endif %}">
-      <span class="nav-icon">📋</span> Bewerbungen
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5h6M9 3h6v4H9zM8 12h8m-8 4h5"/></svg></span> Bewerbungen
     </a>
     {% if moderation_access %}<a href="/dashboard/moderation{% if server_id %}?server_id={{ server_id }}{% endif %}"
        class="nav-item {% if active_tab == 'moderation' %}active{% endif %}">
-      <span class="nav-icon">🛡️</span> Moderationslogs
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span> Moderationslogs
     </a>{% endif %}
     <a href="/dashboard/user" class="nav-item {% if active_tab == 'user' %}active{% endif %}">
-      <span class="nav-icon">👤</span> Nutzer
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Nutzer
     </a>
 
     <a href="/dashboard/setup" class="nav-item">
-      <span class="nav-icon">⚙️</span> System Setup
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4"/></svg></span> System Setup
     </a>
 
     {% if is_mbl %}
     <span class="nav-section-lbl">Werkzeuge</span>
     <a href="/dashboard/voting-manager" class="nav-item">
-      <span class="nav-icon">📊</span> Abstimmungen
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg></span> Abstimmungen
     </a>
     <a href="/dashboard/voting-creator" class="nav-item">
-      <span class="nav-icon">🗳️</span> Voting Creator
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 5h16v14H4z"/><path d="m9 10 3 3 3-3M8 17h8"/></svg></span> Voting Creator
     </a>
     {% endif %}
 
     <a href="/" class="nav-item">
-      <span class="nav-icon">🏝️</span> Startseite
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 11 12 3l9 8v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-9Z"/><path d="M9 21v-6h6v6"/></svg></span> Startseite
     </a>
 
     <span class="nav-section-lbl">Server</span>
@@ -226,20 +229,39 @@
       <div class="topbar-title" id="topbarTitle">Dashboard</div>
       <div class="topbar-sub" id="topbarSub" style="display:none">Wähle einen Server</div>
     </div>
+    <button type="button" class="theme-button" data-theme-toggle aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span>
+    </button>
     <div class="tabs">
       <a href="/dashboard/tickets{% if server_id %}?server_id={{ server_id }}{% endif %}"
-         class="tab {% if active_tab == 'tickets' %}active{% endif %}">🎫 Tickets</a>
+         class="tab {% if active_tab == 'tickets' %}active{% endif %}">Tickets</a>
       <a href="/dashboard/applications{% if server_id %}?server_id={{ server_id }}{% endif %}"
-         class="tab {% if active_tab == 'applications' %}active{% endif %}">📋 Bewerbungen</a>
+         class="tab {% if active_tab == 'applications' %}active{% endif %}">Bewerbungen</a>
       {% if moderation_access %}<a href="/dashboard/moderation{% if server_id %}?server_id={{ server_id }}{% endif %}"
-         class="tab {% if active_tab == 'moderation' %}active{% endif %}">🛡️ Moderation</a>
+         class="tab {% if active_tab == 'moderation' %}active{% endif %}">Moderation</a>
       {% endif %}
       <a href="/dashboard/user"
-         class="tab {% if active_tab == 'user' %}active{% endif %}">👤 Nutzer</a>
+         class="tab {% if active_tab == 'user' %}active{% endif %}">Nutzer</a>
     </div>
   </div>
 
   <div class="content" id="mainContent">
+    <header class="workspace-heading">
+      <div>
+        <p class="eyebrow">Server-Arbeitsbereich <span id="workspaceServer"></span></p>
+        {% if active_tab == 'tickets' %}
+          <h1>Tickets <span>klar bearbeiten.</span></h1>
+          <p>Durchsuche Vorgänge, filtere nach Modul und öffne Details direkt neben der Liste.</p>
+        {% elif active_tab == 'applications' %}
+          <h1>Bewerbungen <span>im Kontext prüfen.</span></h1>
+          <p>Aktuelle Entscheidungen, Minecraft-Namen und Details bleiben in einem fokussierten Arbeitsbereich.</p>
+        {% else %}
+          <h1>Moderation <span>nachvollziehbar halten.</span></h1>
+          <p>Filtere Audit-Einträge und prüfe relevante Kontextdaten ohne die Übersicht zu verlieren.</p>
+        {% endif %}
+      </div>
+      <a href="/dashboard/setup{% if server_id %}?server_id={{ server_id }}{% endif %}" class="button button-secondary">Server konfigurieren</a>
+    </header>
     <!-- Loading skeleton -->
     <div id="skeleton">
       <div class="filter-bar">
@@ -481,6 +503,8 @@ async function updateTopbar() {
       const name = String(srv.guild_name || `Server ${String(srv.server_id || '').slice(-4)}`);
       const icon = srv.guild_icon ? `<img class="topbar-guild-icon" src="${escHtml(srv.guild_icon)}" alt="" onerror="this.onerror=null;this.src='/static/assets/server-placeholder.svg'">` : '';
       document.getElementById('topbarTitle').innerHTML = `${icon}${escHtml(name)}`;
+      const workspaceServer = document.getElementById('workspaceServer');
+      if (workspaceServer) workspaceServer.textContent = `· ${name}`;
     }
   } catch(_) {}
 }
@@ -505,6 +529,82 @@ function renderSearchBadge(q, count) {
     🔍 "${escHtml(q)}" – ${count} Ergebnis${count !== 1 ? 'se' : ''}
     <button class="search-badge-close" onclick="clearSearch()" title="Suche zurücksetzen">✕</button>
   </span>`;
+}
+
+// ── Split workspace previews ──────────────────────────────────────────────
+
+function renderSplitWorkspace(filterBar, tableHtml, kind) {
+  const label = kind === 'ticket' ? 'Ticket' : kind === 'application' ? 'Bewerbung' : 'Audit-Eintrag';
+  return `${filterBar}<div class="split-workspace" id="splitWorkspace">
+    <div class="split-list-pane">${tableHtml}</div>
+    <aside class="split-detail-pane" id="splitDetail" aria-live="polite">
+      <div class="split-empty"><span>${label}-Details</span><strong>Eintrag auswählen</strong><p>Wähle einen Eintrag aus der Liste, um die wichtigsten Informationen ohne Seitenwechsel zu sehen.</p></div>
+    </aside>
+  </div>`;
+}
+
+function closePreview() {
+  const workspace = document.getElementById('splitWorkspace');
+  if (workspace) workspace.classList.remove('show-detail');
+  document.querySelectorAll('.data-table tr.is-selected').forEach(row => row.classList.remove('is-selected'));
+}
+
+async function previewRecord(kind, id, row) {
+  const workspace = document.getElementById('splitWorkspace');
+  const detail = document.getElementById('splitDetail');
+  if (!workspace || !detail) return;
+  document.querySelectorAll('.data-table tr.is-selected').forEach(item => item.classList.remove('is-selected'));
+  if (row) row.classList.add('is-selected');
+  workspace.classList.add('show-detail');
+  detail.innerHTML = '<div class="split-loading"><span></span><span></span><span></span></div>';
+
+  try {
+    const base = kind === 'ticket' ? '/api/tickets/' : '/api/applications/';
+    const response = await fetch(`${base}${encodeURIComponent(id)}?server_id=${encodeURIComponent(SERVER_ID)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Details konnten nicht geladen werden.');
+    const record = kind === 'ticket' ? data.ticket : data.app;
+    const title = kind === 'ticket' ? (record.title || `Ticket #${record.ticket_id}`) : (record.creator_name || `Bewerbung #${record.app_id}`);
+    const status = kind === 'ticket' ? statusBadge(record.status) : statusBadgeApp(record.status);
+    const fullPath = kind === 'ticket' ? `/dashboard/tickets/${record.ticket_id}` : `/dashboard/applications/${record.app_id}`;
+    const secondary = kind === 'ticket'
+      ? `<div class="split-info"><span>Modul</span><strong>${escHtml(record.module || 'Nicht zugeordnet')}</strong></div>`
+      : `<div class="split-info"><span>Minecraft-Name</span><strong>${escHtml(record.minecraft_name || 'Nicht angegeben')}</strong></div>`;
+    const previewText = kind === 'ticket'
+      ? record.description
+      : (record.content || (record.answers || []).map(answer => `${answer.question || ''}\n${answer.answer || ''}`).join('\n\n'));
+    const participants = Array.isArray(data.participants) ? data.participants.length : 0;
+
+    detail.innerHTML = `<div class="split-detail-header"><button type="button" class="split-back" onclick="closePreview()" aria-label="Zurück zur Liste">← Liste</button>${status}</div>
+      <div class="split-detail-body"><p class="split-record-type">${kind === 'ticket' ? 'Ticket' : 'Bewerbung'} #${escHtml(record.ticket_id || record.app_id)}</p><h2>${escHtml(title)}</h2>
+      <div class="split-facts"><div class="split-info"><span>${kind === 'ticket' ? 'Erstellt von' : 'Bewerber'}</span><strong>${escHtml(record.creator_name || 'Unbekannt')}</strong></div>${secondary}<div class="split-info"><span>Eingereicht</span><strong>${escHtml(record.created_at || 'Unbekannt')}</strong></div><div class="split-info"><span>Beteiligte</span><strong>${participants}</strong></div></div>
+      ${previewText ? `<div class="split-description">${escHtml(previewText)}</div>` : '<p class="split-no-description">Keine Beschreibung hinterlegt.</p>'}
+      <a class="split-open-full" href="${fullPath}?server_id=${encodeURIComponent(SERVER_ID)}">Vollständige Ansicht öffnen <span aria-hidden="true">→</span></a></div>`;
+  } catch (error) {
+    detail.innerHTML = `<div class="split-empty"><strong>Details nicht verfügbar</strong><p>${escHtml(error.message)}</p><button class="split-back" type="button" onclick="closePreview()">Zurück zur Liste</button></div>`;
+  }
+}
+
+async function previewModeration(logId, row) {
+  const workspace = document.getElementById('splitWorkspace');
+  const detail = document.getElementById('splitDetail');
+  if (!workspace || !detail) return;
+  document.querySelectorAll('.data-table tr.is-selected').forEach(item => item.classList.remove('is-selected'));
+  if (row) row.classList.add('is-selected');
+  workspace.classList.add('show-detail');
+  detail.innerHTML = '<div class="split-loading"><span></span><span></span><span></span></div>';
+  try {
+    const response = await fetch(`/api/moderation/${encodeURIComponent(logId)}?server_id=${encodeURIComponent(SERVER_ID)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Audit-Details konnten nicht geladen werden.');
+    const entry = data.log || {};
+    detail.innerHTML = `<div class="split-detail-header"><button type="button" class="split-back" onclick="closePreview()" aria-label="Zurück zur Liste">← Liste</button><span class="module-chip">${escHtml(entry.action || 'Unbekannt')}</span></div>
+      <div class="split-detail-body"><p class="split-record-type">Moderationslog</p><h2>${escHtml(entry.target_name || entry.target_id || 'Server-Aktion')}</h2>
+      <div class="split-facts"><div class="split-info"><span>Ausgeführt von</span><strong>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</strong></div><div class="split-info"><span>Zeitpunkt</span><strong>${escHtml(formatLogDate(entry.created_at))}</strong></div><div class="split-info"><span>Quelle</span><strong>${escHtml(entry.source || 'Bot')}</strong></div><div class="split-info"><span>Dauer</span><strong>${entry.duration_seconds ? `${escHtml(entry.duration_seconds)} Sekunden` : '–'}</strong></div></div>
+      ${entry.reason ? `<div class="split-description">${escHtml(entry.reason)}</div>` : '<p class="split-no-description">Kein Grund hinterlegt.</p>'}</div>`;
+  } catch (error) {
+    detail.innerHTML = `<div class="split-empty"><strong>Details nicht verfügbar</strong><p>${escHtml(error.message)}</p><button class="split-back" type="button" onclick="closePreview()">Zurück zur Liste</button></div>`;
+  }
 }
 
 // ── Ticket rendering ───────────────────────────────────────────────────────
@@ -597,9 +697,9 @@ function renderTickets(tickets, modules, params, searchQuery) {
       ? `<a href="/dashboard/tickets/${t.ticket_id}?server_id=${SERVER_ID}" class="row-link muted">${titleHtml}</a>`
       : `<a href="/dashboard/tickets/${t.ticket_id}?server_id=${SERVER_ID}" class="row-link">${titleHtml}</a>`;
 
-    return `<tr class="${t.imported ? 'legacy-row' : ''}">
+    return `<tr class="${t.imported ? 'legacy-row' : ''}" tabindex="0" role="button" onclick="previewRecord('ticket', ${t.ticket_id}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewRecord('ticket', ${t.ticket_id}, this)}">
       <td><span class="mono">#${t.ticket_id}</span></td>
-      <td>${titleLink}</td>
+      <td>${titleLink.replace('class="row-link', 'onclick="event.stopPropagation()" class="row-link')}</td>
       <td><div class="creator-cell">${avatar}<span id="name-${t.creator_id}">${nameHtml}</span></div></td>
       <td>${module}</td>
       <td>${badge}</td>
@@ -607,9 +707,9 @@ function renderTickets(tickets, modules, params, searchQuery) {
     </tr>`;
   }).join('');
 
-  inject(filterBar + `<div class="table-wrap"><table class="data-table">
+  inject(renderSplitWorkspace(filterBar, `<div class="table-wrap"><table class="data-table">
     <thead><tr><th>#</th><th>Titel</th><th>Erstellt von</th><th>Modul</th><th>Status</th><th>Datum</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>`);
+    <tbody>${rows}</tbody></table></div>`, 'ticket'));
 
   const uniqueIds = [...new Set(tickets.map(t => t.creator_id).filter(Boolean))];
   uniqueIds.forEach(uid => loadMemberLazy(uid));
@@ -694,10 +794,10 @@ function renderApplications(apps, params, searchQuery) {
       : (legacy || '<span class="muted">—</span>');
 
     const avatar = `<div class="avatar-ph" id="av-${a.creator_id}">${(a.creator_name||'?').slice(0,1)}</div>`;
-    return `<tr class="${a.imported ? 'legacy-row' : ''}">
+    return `<tr class="${a.imported ? 'legacy-row' : ''}" tabindex="0" role="button" onclick="previewRecord('application', ${a.app_id}, this)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewRecord('application', ${a.app_id}, this)}">
       <td><span class="mono">#${a.app_id}</span></td>
       <td><a href="/dashboard/applications/${a.app_id}?server_id=${SERVER_ID}"
-        class="row-link${a.imported ? ' muted' : ''}">
+        onclick="event.stopPropagation()" class="row-link${a.imported ? ' muted' : ''}">
         <div class="creator-cell">${avatar}<span id="name-${a.creator_id}">${nameHtml}</span></div>
       </a></td>
       <td>${mc}</td>
@@ -706,9 +806,9 @@ function renderApplications(apps, params, searchQuery) {
     </tr>`;
   }).join('');
 
-  inject(filterBar + `<div class="table-wrap"><table class="data-table">
+  inject(renderSplitWorkspace(filterBar, `<div class="table-wrap"><table class="data-table">
     <thead><tr><th>#</th><th>Bewerber</th><th>Minecraft-Name</th><th>Status</th><th>Eingereicht</th></tr></thead>
-    <tbody>${rows}</tbody></table></div>`);
+    <tbody>${rows}</tbody></table></div>`, 'application'));
 
   const uniqueIds = [...new Set(apps.map(a => a.creator_id).filter(Boolean))];
   uniqueIds.forEach(uid => loadMemberLazy(uid));
@@ -749,45 +849,24 @@ function renderModeration(logs, actions, params, searchQuery) {
     return;
   }
 
-  const rows = logs.map(entry => `<tr class="mod-log-row" onclick="showModerationDetails(${entry.id})" tabindex="0"
-      onkeydown="if(event.key==='Enter')showModerationDetails(${entry.id})">
+  const rows = logs.map(entry => `<tr class="mod-log-row" onclick="previewModeration(${entry.id}, this)" tabindex="0" role="button"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewModeration(${entry.id}, this)}">
     <td><span class="module-chip">${escHtml(entry.action || 'unbekannt')}</span></td>
     <td>${escHtml(entry.target_name || entry.target_id || 'Server')}</td>
     <td>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</td>
     <td title="${escHtml(entry.reason || '')}">${escHtml(entry.reason || '—')}</td>
     <td><span class="mono">${formatLogDate(entry.created_at)}</span></td>
-    <td><span class="muted">Details ›</span></td>
+    <td><span class="muted">Vorschau ›</span></td>
   </tr>`).join('');
-  inject(filterBar + `<div class="table-wrap"><table class="data-table">
+  inject(renderSplitWorkspace(filterBar, `<div class="table-wrap"><table class="data-table">
     <thead><tr><th>Aktion</th><th>Ziel</th><th>Ausgeführt von</th><th>Grund</th><th>Zeitpunkt</th><th></th></tr></thead>
-    <tbody>${rows}</tbody></table></div>`);
+    <tbody>${rows}</tbody></table></div>`, 'moderation'));
 }
 
 function formatLogDate(value) {
   if (!value) return '—';
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString('de-DE');
-}
-
-async function showModerationDetails(logId) {
-  try {
-    const res = await fetch(`/api/moderation/${logId}?server_id=${encodeURIComponent(SERVER_ID)}`);
-    if (!res.ok) { showError('Details konnten nicht geladen werden.'); return; }
-    const data = await res.json();
-    const entry = data.log;
-    const auditJson = entry.audit_details ? JSON.stringify(entry.audit_details, null, 2) : 'Keine zusätzlichen Audit-Details vorhanden.';
-    const duration = entry.duration_seconds ? `${entry.duration_seconds} Sekunden` : '—';
-    const modal = document.createElement('div');
-    modal.className = 'sidebar-overlay active';
-    modal.style.cssText = 'display:flex;align-items:center;justify-content:center;padding:20px;z-index:200;';
-    modal.innerHTML = `<div class="table-wrap" role="dialog" aria-modal="true" style="max-width:760px;width:100%;max-height:88vh;overflow:auto;background:var(--bg-card);padding:22px;box-shadow:var(--shadow);">
-      <div style="display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:16px;"><h2 style="margin:0;font-size:1.15rem;">🛡️ Audit-Details</h2><button class="search-clear visible" style="position:static;transform:none;display:block;" onclick="this.closest('.sidebar-overlay').remove()">✕</button></div>
-      <div class="data-table" style="display:grid;grid-template-columns:max-content 1fr;gap:10px 16px;padding:4px 0;"><strong>Aktion</strong><span>${escHtml(entry.action || '—')}</span><strong>Ziel</strong><span>${escHtml(entry.target_name || entry.target_id || '—')} <span class="muted">${escHtml(entry.target_id || '')}</span></span><strong>Moderator</strong><span>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</span><strong>Grund</strong><span>${escHtml(entry.reason || '—')}</span><strong>Zeitpunkt</strong><span>${escHtml(formatLogDate(entry.created_at))}</span><strong>Quelle</strong><span>${escHtml(entry.source || 'bot')}</span><strong>Dauer</strong><span>${escHtml(duration)}</span></div>
-      <h3 style="margin:22px 0 8px;font-size:1rem;">Discord-Auditdaten</h3><pre style="white-space:pre-wrap;word-break:break-word;background:var(--bg-surface);border:1px solid var(--border);padding:12px;border-radius:var(--r-sm);font-size:.78rem;">${escHtml(auditJson)}</pre>
-    </div>`;
-    modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
-    document.body.appendChild(modal);
-  } catch (_) { showError('Netzwerkfehler beim Laden der Details.'); }
 }
 
 // ── Lazy member enrichment ─────────────────────────────────────────────────

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>System Setup – Insel Bot</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .setup-grid {
@@ -127,26 +127,28 @@
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">System Setup</span>
+  <button type="button" class="theme-button" data-theme-toggle aria-pressed="false" style="margin-left:auto;"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span></button>
   {% if is_mbl %}
-  <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
-    <a href="/dashboard/voting-manager" class="back-link">📊 Abstimmungen</a>
-    <a href="/dashboard/voting-creator" class="back-link">🗳️ Creator</a>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <a href="/dashboard/voting-manager" class="back-link">Abstimmungen</a>
+    <a href="/dashboard/voting-creator" class="back-link">Creator</a>
   </div>
   {% endif %}
 </div>
 
-<div class="page-content">
+<div class="page-content setup-workspace">
   <div class="page-hero">
-    <div class="page-hero-title">⚙️ System Setup</div>
+    <div><div class="page-hero-title">System Setup</div>
     <div class="page-hero-sub">Ein Ort zum Einrichten <em>und</em> Bearbeiten aller Bot-Features. Wähle einen Server; jede Karte zeigt sofort, ob sie bereits konfiguriert ist.</div>
+    </div>
   </div>
 
   <div class="server-selector">
-    <label>🌐 Server:</label>
+    <label>Aktiver Server</label>
     <select id="serverSelect" onchange="onServerChange(this.value)">
       <option value="">Lade Server...</option>
     </select>
-    <button onclick="refreshServers()" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text2);padding:6px 12px;border-radius:var(--r-sm);cursor:pointer;font-size:0.78rem;font-family:'Outfit',sans-serif;">↻ Aktualisieren</button>
+    <button onclick="refreshServers()" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text2);padding:6px 12px;border-radius:var(--r-sm);cursor:pointer;font-size:0.78rem;font-family:'Outfit',sans-serif;">Aktualisieren</button>
   </div>
 
   <div id="noAdminNotice" style="display:none;" class="no-admin-notice">
