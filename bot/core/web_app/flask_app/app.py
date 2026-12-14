@@ -309,6 +309,10 @@ SUPABASE_PUBLIC_KEY = (
 # available only for a staged rollout of installations that have not yet
 # configured the Discord provider in Supabase Auth.
 DASHBOARD_AUTH_MODE = os.getenv("DASHBOARD_AUTH_MODE", "supabase").strip().lower()
+# Voting inherits the secure dashboard default.  ``discord`` is available only
+# as an explicit, temporary migration setting for installations that have not
+# yet enabled the Discord provider in Supabase Auth.
+VOTING_AUTH_MODE = os.getenv("VOTING_AUTH_MODE", DASHBOARD_AUTH_MODE).strip().lower()
 _DASHBOARD_TOKEN_ENCRYPTION_KEY = os.getenv("DASHBOARD_TOKEN_ENCRYPTION_KEY", "").strip()
 
 MEMBER_CACHE_TTL = 300
@@ -2844,7 +2848,13 @@ register_voice_setup_routes(
     app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url,
 )
 from .voting_routes import register_voting_routes
-register_voting_routes(app)
+register_voting_routes(
+    app,
+    auth_client_factory=_new_public_auth_client,
+    discord_identity_from_supabase=_discord_identity_from_supabase_user,
+    voting_auth_mode=VOTING_AUTH_MODE,
+    web_base_url=WEB_BASE_URL,
+)
 
 from .legal_routes import register_legal_routes
 register_legal_routes(app)

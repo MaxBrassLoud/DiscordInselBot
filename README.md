@@ -18,9 +18,9 @@ Skripte im Supabase SQL Editor ausgeführt werden:
 1. [`sql/dashboard_users.sql`](sql/dashboard_users.sql)
 2. [`sql/dashboard_rls.sql`](sql/dashboard_rls.sql)
 
-In Supabase Auth den Provider **Discord** aktivieren und
-`<WEB_BASE_URL>/auth/callback` als Redirect-URL hinterlegen. Diese Backend-
-Variablen sind erforderlich:
+In Supabase Auth den Provider **Discord** aktivieren und sowohl
+`<WEB_BASE_URL>/auth/callback` als auch `<WEB_BASE_URL>/vote/callback` als
+Redirect-URLs hinterlegen. Diese Backend-Variablen sind erforderlich:
 
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY` – der aktuelle `sb_secret_...`-Server-Schlüssel,
@@ -56,9 +56,11 @@ hinterlegt sein:
 
 - **Site URL:** `https://discordinselbot.onrender.com`
 - **Redirect URLs:** `https://discordinselbot.onrender.com/auth/callback`
+  und `https://discordinselbot.onrender.com/vote/callback`
 
 Für die lokale Entwicklung kann zusätzlich
-`http://localhost:7777/auth/callback` eingetragen bleiben. Die Callback-URL
+`http://localhost:7777/auth/callback` sowie
+`http://localhost:7777/vote/callback` eingetragen bleiben. Die Callback-URL
 in der Discord-Developer-Anwendung bleibt dagegen die Supabase-URL
 `https://<project-ref>.supabase.co/auth/v1/callback`.
 
@@ -66,3 +68,10 @@ in der Discord-Developer-Anwendung bleibt dagegen die Supabase-URL
 gebundene Anmeldung. Nur für einen zeitlich begrenzten Umzug kann
 `DASHBOARD_AUTH_MODE=discord` gesetzt werden; dabei läuft das bisherige
 Discord-OAuth weiter, ohne Nutzer-JWT und damit ohne Dashboard-RLS.
+
+Abstimmungen verwenden ebenfalls standardmäßig Supabase-Auth mit Discord und
+PKCE. `VOTING_AUTH_MODE` erbt den Wert von `DASHBOARD_AUTH_MODE`; die explizite
+Einstellung `VOTING_AUTH_MODE=discord` ist nur als kurzfristiger
+Migrationsmodus vorgesehen. Der Abstimmungs-Callback speichert weder
+Supabase-Zugriffs- noch Refresh-Tokens im Browser und prüft nach jeder
+Anmeldung weiterhin die aktuelle Servermitgliedschaft und die Freigabeliste.

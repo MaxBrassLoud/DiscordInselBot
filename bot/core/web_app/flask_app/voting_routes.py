@@ -38,9 +38,11 @@ import json
 import os
 import re
 import secrets
+import time
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from flask import (
     jsonify, render_template_string as _flask_render_template_string,
@@ -80,11 +82,16 @@ _VOTING_THEME_BRIDGE = r"""
 </style>"""
 
 
+def _inject_voting_theme(source: str) -> str:
+    """Attach the shared theme without rendering an already-built HTML string."""
+    if "</head>" in source and "data-voting-theme-bridge" not in source:
+        return source.replace("</head>", _VOTING_THEME_BRIDGE + "</head>", 1)
+    return source
+
+
 def render_template_string(source: str, *args, **kwargs):
     """Render a legacy voting template with the shared theme assets attached."""
-    if "</head>" in source and "data-voting-theme-bridge" not in source:
-        source = source.replace("</head>", _VOTING_THEME_BRIDGE + "</head>", 1)
-    return _flask_render_template_string(source, *args, **kwargs)
+    return _flask_render_template_string(_inject_voting_theme(source), *args, **kwargs)
 
 VOTER_SALT   = os.getenv("VOTER_SALT", "")
 if not VOTER_SALT:
@@ -96,6 +103,7 @@ DISCORD_API  = "https://discord.com/api/v10"
 CLIENT_ID     = os.getenv("DISCORD_CLIENT_ID", "")
 CLIENT_SECRET = os.getenv("DISCORD_CLIENT_SECRET", "")
 WEB_BASE_URL  = os.getenv("WEB_BASE_URL", "http://localhost:5000").rstrip("/")
+VOTE_AUTH_FLOW_TTL_SECONDS = 300
 
 _BOT_ROOT   = Path(__file__).resolve().parent.parent.parent.parent.parent
 VOTINGS_DIR = _BOT_ROOT / "votings"
@@ -190,11 +198,11 @@ def _get_guild_roles(guild_id: str) -> list[dict]:
     return sorted(result, key=lambda x: x["name"].lower())
 
 
-def _discord_oauth_url(voting_id: str, random_part: str) -> str:
+def _discord_oauth_url(voting_id: str, random_part: str, *, base_url: str = WEB_BASE_URL) -> str:
     state = f"{voting_id}:{random_part}"
     params = urlencode({
         "client_id":     CLIENT_ID,
-        "redirect_uri":  f"{WEB_BASE_URL}/vote/callback",
+        "redirect_uri":  f"{base_url}/vote/callback",
         "response_type": "code",
         "scope":         "identify",
         "state":         state,
@@ -202,7 +210,7 @@ def _discord_oauth_url(voting_id: str, random_part: str) -> str:
     return f"https://discord.com/oauth2/authorize?{params}"
 
 
-def _exchange_code(voting_id: str, code: str) -> dict | None:
+def _exchange_code(voting_id: str, code: str, *, base_url: str = WEB_BASE_URL) -> dict | None:
     try:
         r = req_lib.post(
             f"{DISCORD_API}/oauth2/token",
@@ -211,7 +219,7 @@ def _exchange_code(voting_id: str, code: str) -> dict | None:
                 "client_secret": CLIENT_SECRET,
                 "grant_type":    "authorization_code",
                 "code":          code,
-                "redirect_uri":  f"{WEB_BASE_URL}/vote/callback",
+                "redirect_uri":  f"{base_url}/vote/callback",
             },
             timeout=8,
         )
@@ -239,8 +247,79 @@ def _safe_filename(name: str) -> str:
     return name or "abstimmung.json"
 
 
-def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_fn=None):
+def _discord_identity_from_supabase_auth_user(auth_user) -> dict | None:
+    """Return a Discord identity from immutable provider data only.
+
+    ``user_metadata`` can be edited by a user, so it must never decide who is
+    allowed to vote.  This mirrors the dashboard's Supabase identity handling
+    while keeping this module free of a circular import from ``app``.
+    """
+    if auth_user is None:
+        return None
+    identities = getattr(auth_user, "identities", None) or []
+    if isinstance(auth_user, dict):
+        identities = identities or auth_user.get("identities") or []
+    for identity in identities:
+        provider = getattr(identity, "provider", None)
+        data = getattr(identity, "identity_data", None)
+        if isinstance(identity, dict):
+            provider = provider or identity.get("provider")
+            data = data or identity.get("identity_data")
+        if provider != "discord" or not isinstance(data, dict):
+            continue
+        discord_id = str(data.get("provider_id") or data.get("sub") or "")
+        if not discord_id:
+            continue
+        username = data.get("global_name") or data.get("full_name") or data.get("user_name") or discord_id
+        return {
+            "id": discord_id,
+            "username": str(username),
+            "global_name": str(data.get("global_name") or username),
+            "avatar_url": data.get("avatar_url"),
+        }
+    return None
+
+
+def _voter_session_from_identity(discord_user: dict, *, auth_user_id: str | None = None) -> dict:
+    """Keep the minimal identity needed for this specific voting session.
+
+    A Supabase access or refresh token is intentionally not copied into the
+    Flask cookie.  The token has already served its purpose: proving the
+    Discord provider identity during the one-time PKCE exchange.
+    """
+    user_id = str(discord_user.get("id") or "")
+    display_name = str(discord_user.get("global_name") or discord_user.get("username") or user_id or "?")
+    result = {
+        "user_id": user_id,
+        "display_name": display_name,
+        "username": str(discord_user.get("username") or display_name),
+        "avatar_url": discord_user.get("avatar_url"),
+        "authenticated_at": int(time.time()),
+    }
+    if auth_user_id:
+        result["auth_user_id"] = str(auth_user_id)
+    return result
+
+
+def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_fn=None,
+                           *, auth_client_factory=None,
+                           discord_identity_from_supabase=None,
+                           voting_auth_mode: str | None = None,
+                           web_base_url: str | None = None):
+    """Register public vote routes.
+
+    Supabase/Discord PKCE is the default authentication route.  The direct
+    Discord OAuth implementation remains available only when deployments set
+    ``VOTING_AUTH_MODE=discord`` during a deliberate migration window.
+    """
     from bot.core.supabase_client import get_supabase
+
+    configured_auth_mode = (
+        voting_auth_mode
+        or os.getenv("VOTING_AUTH_MODE", os.getenv("DASHBOARD_AUTH_MODE", "supabase"))
+    ).strip().lower()
+    vote_web_base_url = (web_base_url or WEB_BASE_URL).rstrip("/")
+    supabase_identity = discord_identity_from_supabase or _discord_identity_from_supabase_auth_user
 
     def _is_mbl_user(user: dict) -> bool:
         return bool(MBL_ID and str(user.get("id", "")) == MBL_ID)
@@ -253,6 +332,60 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
         if isinstance(allowed, str):
             allowed = [x.strip() for x in allowed.split(",") if x.strip()]
         return uid in allowed
+
+    def _active_voting_for_login(voting_id: str):
+        """Fetch an active voting and close it if its deadline has elapsed."""
+        sb = get_supabase()
+        r = sb.table("votings").select("*").eq("id", voting_id).execute()
+        if not r.data:
+            return None, None, _render_error("Abstimmung nicht gefunden", "Diese Abstimmung existiert nicht.", 404)
+        voting = r.data[0]
+        if not voting.get("is_active", True):
+            return None, None, _render_error("Abstimmung geschlossen", "Diese Abstimmung ist nicht mehr aktiv.", 403)
+        ends_at = voting.get("ends_at")
+        if ends_at:
+            try:
+                if datetime.now(timezone.utc) >= datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
+                    sb.table("votings").update({"is_active": False}).eq("id", voting_id).execute()
+                    return None, None, _render_error("Abstimmung geschlossen", "Die Abstimmungsfrist ist abgelaufen.", 403)
+            except ValueError:
+                log.warning("[vote_login] Ungültiges ends_at für %s", voting_id)
+        return sb, voting, None
+
+    def _finish_vote_login(voting_id: str, voting: dict, discord_user: dict, *, auth_user_id: str | None = None):
+        """Authorize a verified Discord identity for exactly one voting."""
+        user_id = str(discord_user.get("id") or "")
+        if not user_id or not _is_allowed_voter(voting, user_id):
+            return _render_error(
+                "Kein Zugriff",
+                "Du bist für diese Abstimmung nicht zugelassen oder nicht mehr Mitglied des Servers.",
+                403,
+            )
+        session[f"voter_{voting_id}"] = _voter_session_from_identity(
+            discord_user, auth_user_id=auth_user_id,
+        )
+        session.modified = True
+        return redirect(f"/vote/{voting_id}")
+
+    def _dashboard_supabase_identity() -> tuple[dict, str] | None:
+        """Reuse a dashboard Supabase session that Flask already validated.
+
+        The main app validates ``dashboard_session_id`` before this route is
+        reached.  Reusing it avoids a second OAuth redirect for staff who open
+        a vote from the dashboard, while still applying the vote's own
+        membership and allow-list checks in ``_finish_vote_login``.
+        """
+        dashboard_user = session.get("user") or {}
+        auth_user_id = str(dashboard_user.get("auth_user_id") or "")
+        user_id = str(dashboard_user.get("id") or "")
+        if not (session.get("dashboard_session_id") and auth_user_id and user_id):
+            return None
+        return ({
+            "id": user_id,
+            "username": dashboard_user.get("username") or dashboard_user.get("display_name") or user_id,
+            "global_name": dashboard_user.get("display_name") or dashboard_user.get("username") or user_id,
+            "avatar_url": dashboard_user.get("avatar"),
+        }, auth_user_id)
 
     # ── GET /vote/<voting_id> ─────────────────────────────────────────────────
     @app.route("/vote/<voting_id>")
@@ -312,106 +445,192 @@ def register_voting_routes(app, login_required=None, _is_mbl_fn=None, _bot_get_f
 
     @app.route("/vote/<voting_id>/login")
     def vote_login(voting_id):
-        sb = get_supabase()
-        r = sb.table("votings").select("title, is_active").eq("id", voting_id).execute()
-        if not r.data:
-            return _render_error("Abstimmung nicht gefunden", "Diese Abstimmung existiert nicht.", 404)
-        voting = r.data[0]
+        _sb, voting, error_response = _active_voting_for_login(voting_id)
+        if error_response:
+            return error_response
 
-        if not voting.get("is_active", True):
-            return _render_error("Abstimmung geschlossen", "Diese Abstimmung ist nicht mehr aktiv.", 403)
+        if configured_auth_mode == "supabase":
+            # A persistent dashboard session has already been checked by the
+            # app's before-request hook.  Do not send that person through a
+            # second provider redirect only to rediscover the same identity.
+            dashboard_identity = _dashboard_supabase_identity()
+            if dashboard_identity:
+                discord_user, auth_user_id = dashboard_identity
+                return _finish_vote_login(
+                    voting_id, voting, discord_user, auth_user_id=auth_user_id,
+                )
 
+            if auth_client_factory is None:
+                log.error("[vote_login] Supabase-Auth-Client ist nicht konfiguriert.")
+                return _render_error(
+                    "Konfigurationsfehler",
+                    "Die sichere Anmeldung für Abstimmungen ist nicht konfiguriert.",
+                    500,
+                )
+            try:
+                auth_client = auth_client_factory()
+                oauth = auth_client.auth.sign_in_with_oauth({
+                    "provider": "discord",
+                    "options": {
+                        "redirect_to": f"{vote_web_base_url}/vote/callback",
+                        "scopes": "identify",
+                    },
+                })
+                verifier = auth_client.auth._storage.get_item(
+                    f"{auth_client.auth._storage_key}-code-verifier"
+                )
+                if not verifier:
+                    raise RuntimeError("PKCE-Verifier wurde nicht erstellt.")
+                # The verifier stays in Flask's signed, HttpOnly cookie until
+                # the callback.  No Supabase access/refresh token is stored.
+                session["vote_supabase_auth"] = {
+                    "voting_id": voting_id,
+                    "pkce_verifier": verifier,
+                    "issued_at": int(time.time()),
+                }
+                session.pop("vote_oauth_state", None)
+                session.modified = True
+                return render_template_string(
+                    _LOGIN_TEMPLATE, voting=voting, voting_id=voting_id, oauth_url=oauth.url,
+                    uses_supabase=True,
+                )
+            except Exception as exc:
+                log.warning("[vote_login] Supabase-OAuth konnte nicht gestartet werden: %s", exc)
+                return _render_error(
+                    "Anmeldung nicht verfügbar",
+                    "Die Anmeldung konnte nicht gestartet werden. Bitte versuche es erneut.",
+                    503,
+                    show_login_link=f"/vote/{voting_id}/login",
+                )
+
+        if configured_auth_mode != "discord":
+            log.error("[vote_login] Ungültiger VOTING_AUTH_MODE: %s", configured_auth_mode)
+            return _render_error("Konfigurationsfehler", "Ungültiger Anmeldemodus für Abstimmungen.", 500)
+
+        # Legacy migration mode.  This is deliberately opt-in so a missing
+        # Supabase setting never downgrades a production vote to direct OAuth.
         if not CLIENT_ID or not CLIENT_SECRET:
             return _render_error("Konfigurationsfehler", "Discord OAuth2 ist nicht konfiguriert.", 500)
-
         random_part = secrets.token_urlsafe(16)
-        oauth_url = _discord_oauth_url(voting_id, random_part)
+        oauth_url = _discord_oauth_url(voting_id, random_part, base_url=vote_web_base_url)
         session["vote_oauth_state"] = f"{voting_id}:{random_part}"
-
-        return render_template_string(_LOGIN_TEMPLATE, voting=voting, voting_id=voting_id, oauth_url=oauth_url)
+        session.modified = True
+        return render_template_string(
+            _LOGIN_TEMPLATE, voting=voting, voting_id=voting_id, oauth_url=oauth_url,
+            uses_supabase=False,
+        )
 
     @app.route("/vote/callback")
     def vote_callback():
-        sb = get_supabase()
-
-        stored_state = session.pop("vote_oauth_state", "")
-        given_state  = request.args.get("state", "")
-
-        if not stored_state or stored_state != given_state:
-            return _render_error("Ungültiger State", "Bitte versuche es erneut.", 400, show_login_link="/vote")
-
-        if "error" in request.args:
-            return _render_error("Zugriff verweigert", "Discord-Login wurde abgelehnt.", 403, show_login_link="/vote")
-
-        code = request.args.get("code", "")
-        if not code:
-            return _render_error("Kein Code", "OAuth-Code fehlt.", 400, show_login_link="/vote")
-
-        voting_id = given_state.split(":", 1)[0]
-
-        r = sb.table("votings").select("is_active, ends_at, server_id, allowed_users").eq("id", voting_id).execute()
-        if not r.data:
-            return _render_error("Abstimmung nicht gefunden", "Diese Abstimmung existiert nicht.", 404)
-        voting_access = r.data[0]
-        if not voting_access.get("is_active", True):
-            return _render_error("Abstimmung geschlossen", "Diese Abstimmung ist nicht mehr aktiv.", 403)
-        ends_at = voting_access.get("ends_at")
-        if ends_at:
+        supabase_flow = session.pop("vote_supabase_auth", None)
+        if supabase_flow is not None:
+            if not isinstance(supabase_flow, dict):
+                return _render_error("Ungültige Anmeldung", "Bitte starte die Anmeldung erneut.", 400)
+            voting_id = str(supabase_flow.get("voting_id") or "")
+            verifier = str(supabase_flow.get("pkce_verifier") or "")
+            issued_at = supabase_flow.get("issued_at")
+            login_link = f"/vote/{voting_id}/login" if voting_id else "/vote"
             try:
-                if datetime.now(timezone.utc) >= datetime.fromisoformat(ends_at.replace("Z", "+00:00")):
-                    sb.table("votings").update({"is_active": False}).eq("id", voting_id).execute()
-                    return _render_error("Abstimmung geschlossen", "Die Abstimmungsfrist ist abgelaufen.", 403)
-            except ValueError:
-                log.warning("[vote_callback] Ungültiges ends_at für %s", voting_id)
+                is_fresh = 0 <= time.time() - float(issued_at) <= VOTE_AUTH_FLOW_TTL_SECONDS
+            except (TypeError, ValueError):
+                is_fresh = False
+            if not voting_id or not verifier or not is_fresh:
+                return _render_error(
+                    "Anmeldung abgelaufen", "Bitte starte die Anmeldung erneut.", 400,
+                    show_login_link=login_link,
+                )
+            if "error" in request.args:
+                return _render_error(
+                    "Zugriff verweigert",
+                    "Die Discord-Anmeldung wurde abgelehnt.",
+                    403,
+                    show_login_link=login_link,
+                )
+            code = request.args.get("code", "")
+            if not code:
+                return _render_error("Kein Code", "Der Anmeldecode fehlt.", 400, show_login_link=login_link)
+            if auth_client_factory is None:
+                log.error("[vote_callback] Supabase-Auth-Client ist nicht konfiguriert.")
+                return _render_error("Konfigurationsfehler", "Die sichere Anmeldung ist nicht verfügbar.", 500)
 
-        tok = _exchange_code(voting_id, code)
+            _sb, voting_access, error_response = _active_voting_for_login(voting_id)
+            if error_response:
+                return error_response
+            try:
+                auth_client = auth_client_factory()
+                auth_response = auth_client.auth.exchange_code_for_session({
+                    "auth_code": code,
+                    "code_verifier": verifier,
+                })
+                auth_session = getattr(auth_response, "session", None)
+                if not auth_session:
+                    raise RuntimeError("Supabase hat keine Sitzung zurückgegeben.")
+                user_response = auth_client.auth.get_user(auth_session.access_token)
+                auth_user = getattr(user_response, "user", None)
+                discord_user = supabase_identity(auth_user)
+                if not discord_user:
+                    raise RuntimeError("Discord-Identität fehlt in der Supabase-Sitzung.")
+                auth_user_id = getattr(auth_user, "id", "")
+                if isinstance(auth_user, dict):
+                    auth_user_id = auth_user_id or auth_user.get("id", "")
+                return _finish_vote_login(
+                    voting_id,
+                    voting_access,
+                    discord_user,
+                    auth_user_id=str(auth_user_id or ""),
+                )
+            except Exception as exc:
+                log.warning("[vote_callback] Supabase Callback fehlgeschlagen: %s", exc)
+                return _render_error(
+                    "Anmeldung fehlgeschlagen",
+                    "Die Anmeldung konnte nicht abgeschlossen werden. Bitte versuche es erneut.",
+                    503,
+                    show_login_link=login_link,
+                )
+
+        # Explicit legacy fallback for installations still migrating Discord
+        # OAuth into Supabase.  It is never reached in the default mode.
+        stored_state = session.pop("vote_oauth_state", "")
+        given_state = request.args.get("state", "")
+        if configured_auth_mode != "discord" or not stored_state or stored_state != given_state:
+            return _render_error("Ungültige Anmeldung", "Bitte starte die Anmeldung erneut.", 400)
+        if "error" in request.args:
+            return _render_error("Zugriff verweigert", "Discord-Login wurde abgelehnt.", 403)
+        code = request.args.get("code", "")
+        voting_id = given_state.split(":", 1)[0]
+        if not code or not voting_id:
+            return _render_error("Kein Code", "OAuth-Code fehlt.", 400, show_login_link=f"/vote/{voting_id}/login")
+
+        _sb, voting_access, error_response = _active_voting_for_login(voting_id)
+        if error_response:
+            return error_response
+        tok = _exchange_code(voting_id, code, base_url=vote_web_base_url)
         if not tok or "access_token" not in tok:
             return _render_error("Token-Fehler", "Discord-Login fehlgeschlagen.", 500,
                                  show_login_link=f"/vote/{voting_id}/login")
-
-        discord_user = _get_discord_user(tok["access_token"])
-        if not discord_user or "id" not in discord_user:
+        raw_discord_user = _get_discord_user(tok["access_token"])
+        if not raw_discord_user or "id" not in raw_discord_user:
             return _render_error("Profil-Fehler", "Nutzerdaten konnten nicht geladen werden.", 500,
                                  show_login_link=f"/vote/{voting_id}/login")
-
-        user_id      = discord_user["id"]
-        display_name = discord_user.get("global_name") or discord_user.get("username") or "?"
-        username     = discord_user.get("username", "")
-        av           = discord_user.get("avatar")
-        disc         = int(discord_user.get("discriminator") or 0) % 5
-        avatar_url   = (
-            f"https://cdn.discordapp.com/avatars/{user_id}/{av}.png?size=64"
-            if av else f"https://cdn.discordapp.com/embed/avatars/{disc}.png"
-        )
-        if not _is_allowed_voter(voting_access, user_id):
-            return _render_error(
-                "Kein Zugriff",
-                "Du bist für diese Abstimmung nicht zugelassen oder nicht mehr Mitglied des Servers.",
-                403,
-            )
-
-        session[f"voter_{voting_id}"] = {
-            "user_id":      user_id,
-            "display_name": display_name,
-            "username":     username,
-            "avatar_url":   avatar_url,
-        }
-
-        voter_hash_val = _voter_hash(user_id, voting_id)
-        existing = sb.table("voting_responses")\
-            .select("id")\
-            .eq("voting_id", voting_id)\
-            .eq("voter_hash", voter_hash_val)\
-            .execute()
-        if existing.data:
-            voting_data = sb.table("votings").select("*").eq("id", voting_id).execute().data[0]
-            return _render_already_voted(voting_data, voting_id, display_name)
-
-        return redirect(f"/vote/{voting_id}")
+        user_id = str(raw_discord_user["id"])
+        avatar = raw_discord_user.get("avatar")
+        discriminator = int(raw_discord_user.get("discriminator") or 0) % 5
+        return _finish_vote_login(voting_id, voting_access, {
+            "id": user_id,
+            "username": raw_discord_user.get("username", ""),
+            "global_name": raw_discord_user.get("global_name") or raw_discord_user.get("username") or user_id,
+            "avatar_url": (
+                f"https://cdn.discordapp.com/avatars/{user_id}/{avatar}.png?size=64"
+                if avatar else f"https://cdn.discordapp.com/embed/avatars/{discriminator}.png"
+            ),
+        })
 
     @app.route("/vote/<voting_id>/logout")
     def vote_logout(voting_id):
         session.pop(f"voter_{voting_id}", None)
+        flow = session.get("vote_supabase_auth")
+        if isinstance(flow, dict) and str(flow.get("voting_id") or "") == voting_id:
+            session.pop("vote_supabase_auth", None)
         return redirect(f"/vote/{voting_id}/login")
 
     @app.route("/vote/<voting_id>/submit", methods=["POST"])
@@ -3750,13 +3969,17 @@ function downloadCSV() {
 # ══════════════════════════════════════════════════════════════════════════════
 
 def _render_error(title, msg, code=400, show_results_link=None, show_login_link=None):
+    safe_title = escape(str(title))
+    safe_msg = escape(str(msg))
     extra = ""
     if show_results_link:
-        extra += f'<a href="{show_results_link}" style="color:var(--accent);margin-top:16px;display:inline-block;">→ Ergebnisse ansehen</a>'
+        safe_link = escape(str(show_results_link), quote=True)
+        extra += f'<a href="{safe_link}" style="color:var(--accent);margin-top:16px;display:inline-block;">→ Ergebnisse ansehen</a>'
     if show_login_link:
-        extra += f'<a href="{show_login_link}" style="color:var(--accent);margin-top:16px;display:inline-block;">→ Erneut anmelden</a>'
+        safe_link = escape(str(show_login_link), quote=True)
+        extra += f'<a href="{safe_link}" style="color:var(--accent);margin-top:16px;display:inline-block;">→ Erneut anmelden</a>'
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
-<title>{title}</title>
+<title>{safe_title}</title>
 <style>
   :root {{ --bg:#0a0b0d; --card:#1d2128; --text:#e8edf5; --sub:#8b95a8; --border:#252b35; --accent:#4ade80; }}
   body {{ background:var(--bg); color:var(--text); font-family:'Segoe UI',sans-serif; display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }}
@@ -3766,12 +3989,14 @@ def _render_error(title, msg, code=400, show_results_link=None, show_login_link=
 </style></head><body>
 <div class="card">
   <div style="font-size:2.5rem;margin-bottom:16px;">{'⚠️' if code == 403 else '❌'}</div>
-  <h1>{title}</h1><p>{msg}</p>{extra}
+  <h1>{safe_title}</h1><p>{safe_msg}</p>{extra}
 </div></body></html>"""
-    return Response(html, status=code, mimetype="text/html")
+    return Response(_inject_voting_theme(html), status=code, mimetype="text/html")
 
 
 def _render_already_voted(voting: dict, voting_id: str, user_name: str) -> Response:
+    safe_user_name = escape(str(user_name))
+    safe_voting_id = quote(str(voting_id), safe="")
     html = f"""<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8">
 <title>Bereits abgestimmt</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700&display=swap">
@@ -3790,11 +4015,11 @@ def _render_already_voted(voting: dict, voting_id: str, user_name: str) -> Respo
 <div class="card">
   <div class="icon">✅</div>
   <h1>Bereits abgestimmt</h1>
-  <p>Du hast als <span class="name">{user_name}</span> bereits teilgenommen.<br><br>
+  <p>Du hast als <span class="name">{safe_user_name}</span> bereits teilgenommen.<br><br>
   Jede Person kann nur einmal abstimmen. Deine Antwort wurde anonym gespeichert.</p>
-  <a href="/vote/{voting_id}/results">→ Ergebnisse ansehen</a>
+  <a href="/vote/{safe_voting_id}/results">→ Ergebnisse ansehen</a>
 </div></body></html>"""
-    return Response(html, status=200, mimetype="text/html")
+    return Response(_inject_voting_theme(html), status=200, mimetype="text/html")
 
 
 _LOGIN_TEMPLATE = r"""<!DOCTYPE html>
@@ -3824,20 +4049,23 @@ h1{font-size:1.6rem;font-weight:700;margin-bottom:8px;}
 .discord-btn:hover{transform:translateY(-2px);box-shadow:0 8px 30px rgba(88,101,242,.48);}
 .note{margin-top:20px;font-size:.75rem;color:var(--sub);line-height:1.6;background:rgba(255,255,255,.03);
   border:1px solid var(--border2);border-radius:8px;padding:12px 16px;}
+.vote-theme-toggle{position:fixed;top:18px;right:18px;z-index:2;min-height:36px;padding:0 11px;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;font:600 .75rem 'DM Sans',sans-serif;cursor:pointer;}
+.vote-theme-toggle:hover{color:var(--green);border-color:var(--green);}
 </style>
 </head>
 <body>
+<button type="button" class="vote-theme-toggle" data-theme-toggle aria-label="Farbschema wechseln"><span data-theme-label>Dunkel</span></button>
 <div class="card">
   <div class="badge"><span class="dot"></span>Abstimmung</div>
   <h1>{{ voting.title }}</h1>
-  <p class="sub">{{ voting.description or 'Melde dich mit Discord an um teilzunehmen.' }}</p>
+  <p class="sub">{{ voting.description or 'Melde dich mit Discord an, um teilzunehmen.' }}{% if uses_supabase %}<br>Die Anmeldung wird sicher über Supabase geprüft.{% endif %}</p>
   <a href="{{ oauth_url }}" class="discord-btn">
     <svg width="20" height="15" viewBox="0 0 71 55" fill="#fff">
       <path d="M60.1 4.9A58.6 58.6 0 0 0 45.6 0a40 40 0 0 0-1.9 3.8 54.2 54.2 0 0 0-16.2 0A40 40 0 0 0 25.7 0 58.3 58.3 0 0 0 11 4.9C1.6 18.3-.9 31.3.3 44.1a58.9 58.9 0 0 0 18 9.1 44 44 0 0 0 3.8-6.2 38.4 38.4 0 0 1-6-2.9l1.5-1.1a42.2 42.2 0 0 0 36 0l1.5 1.1a38.4 38.4 0 0 1-6 2.9 44 44 0 0 0 3.8 6.2 58.7 58.7 0 0 0 18-9.1c1.5-15.3-2.6-28.2-10.8-39.1ZM23.7 36.1c-3.5 0-6.4-3.2-6.4-7.1s2.8-7.2 6.4-7.2 6.5 3.2 6.4 7.2c0 3.9-2.8 7.1-6.4 7.1Zm23.6 0c-3.5 0-6.4-3.2-6.4-7.1s2.8-7.2 6.4-7.2 6.5 3.2 6.4 7.2c0 3.9-2.8 7.1-6.4 7.1Z"/>
     </svg>
-    Mit Discord anmelden
+    {% if uses_supabase %}Sicher mit Discord anmelden{% else %}Mit Discord anmelden{% endif %}
   </a>
-  <div class="note">🔒 Nur ein anonymer Hash deiner Discord-ID wird gespeichert.</div>
+  <div class="note">Nur ein anonymer Hash deiner Discord-ID wird mit deiner Stimme gespeichert.</div>
 </div>
 </body>
 </html>"""
