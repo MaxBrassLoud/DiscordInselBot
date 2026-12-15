@@ -38,10 +38,8 @@ DEFAULT_TABLES = [
     "wrapped_guild_settings",
     "wrapped_user_preferences",
     "wrapped_user_daily",
-    "wrapped_user_channel_daily",
-    "wrapped_user_hourly",
-    "wrapped_command_daily",
     "wrapped_guild_daily",
+    "wrapped_releases",
     "voice_channels",
     "voice_creator_config",
     "votings",
@@ -72,10 +70,8 @@ RESTORE_TABLE_ORDER = [
     "wrapped_guild_settings",
     "wrapped_user_preferences",
     "wrapped_user_daily",
-    "wrapped_user_channel_daily",
-    "wrapped_user_hourly",
-    "wrapped_command_daily",
     "wrapped_guild_daily",
+    "wrapped_releases",
     "voice_channels",
     "voice_creator_config",
     "votings",
@@ -89,6 +85,10 @@ LEGACY_BACKUP_DIR = Path(
 ).expanduser()
 
 _legacy_migration_done = False
+
+REMOVED_WRAPPED_TABLES = {
+    "wrapped_user_channel_daily", "wrapped_user_hourly", "wrapped_command_daily",
+}
 
 
 @dataclass
@@ -417,6 +417,10 @@ def restore_database_backup(backup_name: str | None = None) -> RestoreResult:
                     f"Ungueltiges Tabellenformat in {table_file}"
                 )
 
+            if table_name in REMOVED_WRAPPED_TABLES:
+                table_counts[table_name] = 0
+                skipped_counts[table_name] = len(rows)
+                continue
             inserted, skipped = _insert_rows_skip_duplicates(
                 table_name, rows
             )

@@ -170,6 +170,9 @@
        class="nav-item {% if active_tab == 'moderation' %}active{% endif %}">
       <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span> Moderationslogs
     </a>{% endif %}
+    {% if moderation_access %}<a href="/dashboard/wrapped{% if server_id %}?server_id={{ server_id }}{% endif %}" class="nav-item">
+      <span class="nav-icon" aria-hidden="true">🏝️</span> Wrapped
+    </a>{% endif %}
     <a href="/dashboard/user" class="nav-item {% if active_tab == 'user' %}active{% endif %}">
       <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Nutzer
     </a>

@@ -1,9 +1,4 @@
--- Insel Wrapped: datensparsame, aggregierte Aktivitaetsdaten.
---
--- Es werden keine Nachrichteninhalte, Anhang-Dateinamen, Reaktions-Emojis,
--- Sprachinhalte oder Anwesenheitsstatus gespeichert. Die Tabellen enthalten
--- ausschliesslich Tages-/Stundenzaehler, damit ein Jahresrueckblick spaeter
--- ohne nachtraegliches Auslesen von Discord-Historien erstellt werden kann.
+-- Insel Wrapped: daily totals only. Existing installations also need wrapped_simplify_existing.sql after the bot upgrade.
 
 create table if not exists public.wrapped_guild_settings (
   server_id text primary key,
@@ -41,55 +36,6 @@ create table if not exists public.wrapped_user_daily (
   primary key (server_id, user_id, activity_date)
 ) tablespace pg_default;
 
-create index if not exists idx_wrapped_user_daily_year
-  on public.wrapped_user_daily (server_id, user_id, activity_date);
-
-create table if not exists public.wrapped_user_channel_daily (
-  server_id text not null,
-  user_id text not null,
-  channel_id text not null,
-  activity_date date not null,
-  messages integer not null default 0 check (messages >= 0),
-  attachments integer not null default 0 check (attachments >= 0),
-  embeds integer not null default 0 check (embeds >= 0),
-  stickers integer not null default 0 check (stickers >= 0),
-  voice_seconds integer not null default 0 check (voice_seconds >= 0),
-  updated_at timestamp with time zone not null default now(),
-  primary key (server_id, user_id, channel_id, activity_date)
-) tablespace pg_default;
-
-create index if not exists idx_wrapped_user_channel_year
-  on public.wrapped_user_channel_daily (server_id, user_id, activity_date);
-
-create table if not exists public.wrapped_user_hourly (
-  server_id text not null,
-  user_id text not null,
-  activity_date date not null,
-  hour smallint not null check (hour between 0 and 23),
-  messages integer not null default 0 check (messages >= 0),
-  reactions_given integer not null default 0 check (reactions_given >= 0),
-  commands_used integer not null default 0 check (commands_used >= 0),
-  voice_seconds integer not null default 0 check (voice_seconds >= 0),
-  updated_at timestamp with time zone not null default now(),
-  primary key (server_id, user_id, activity_date, hour)
-) tablespace pg_default;
-
-create index if not exists idx_wrapped_user_hourly_year
-  on public.wrapped_user_hourly (server_id, user_id, activity_date);
-
-create table if not exists public.wrapped_command_daily (
-  server_id text not null,
-  user_id text not null,
-  activity_date date not null,
-  command_name text not null,
-  uses integer not null default 0 check (uses >= 0),
-  updated_at timestamp with time zone not null default now(),
-  primary key (server_id, user_id, activity_date, command_name)
-) tablespace pg_default;
-
-create index if not exists idx_wrapped_command_year
-  on public.wrapped_command_daily (server_id, user_id, activity_date);
-
 create table if not exists public.wrapped_guild_daily (
   server_id text not null,
   activity_date date not null,
@@ -111,11 +57,16 @@ create table if not exists public.wrapped_guild_daily (
   primary key (server_id, activity_date)
 ) tablespace pg_default;
 
-create or replace function public.wrapped_apply_activity(
+create table if not exists public.wrapped_releases (
+  server_id text not null,
+  year smallint not null check (year between 2020 and 9998),
+  released_at timestamptz not null default now(),
+  released_by text not null,
+  primary key (server_id, year)
+);
+
+create or replace function public.wrapped_apply_totals(
   p_user_daily jsonb default '[]'::jsonb,
-  p_user_channel_daily jsonb default '[]'::jsonb,
-  p_user_hourly jsonb default '[]'::jsonb,
-  p_command_daily jsonb default '[]'::jsonb,
   p_guild_daily jsonb default '[]'::jsonb
 )
 returns void
@@ -160,54 +111,6 @@ begin
     video_seconds = wrapped_user_daily.video_seconds + excluded.video_seconds,
     updated_at = now();
 
-  insert into public.wrapped_user_channel_daily (
-    server_id, user_id, channel_id, activity_date, messages, attachments,
-    embeds, stickers, voice_seconds
-  )
-  select item->>'server_id', item->>'user_id', item->>'channel_id',
-    (item->>'activity_date')::date,
-    coalesce((item->>'messages')::integer, 0),
-    coalesce((item->>'attachments')::integer, 0),
-    coalesce((item->>'embeds')::integer, 0),
-    coalesce((item->>'stickers')::integer, 0),
-    coalesce((item->>'voice_seconds')::integer, 0)
-  from jsonb_array_elements(p_user_channel_daily) as item
-  on conflict (server_id, user_id, channel_id, activity_date) do update set
-    messages = wrapped_user_channel_daily.messages + excluded.messages,
-    attachments = wrapped_user_channel_daily.attachments + excluded.attachments,
-    embeds = wrapped_user_channel_daily.embeds + excluded.embeds,
-    stickers = wrapped_user_channel_daily.stickers + excluded.stickers,
-    voice_seconds = wrapped_user_channel_daily.voice_seconds + excluded.voice_seconds,
-    updated_at = now();
-
-  insert into public.wrapped_user_hourly (
-    server_id, user_id, activity_date, hour, messages, reactions_given,
-    commands_used, voice_seconds
-  )
-  select item->>'server_id', item->>'user_id', (item->>'activity_date')::date,
-    (item->>'hour')::smallint,
-    coalesce((item->>'messages')::integer, 0),
-    coalesce((item->>'reactions_given')::integer, 0),
-    coalesce((item->>'commands_used')::integer, 0),
-    coalesce((item->>'voice_seconds')::integer, 0)
-  from jsonb_array_elements(p_user_hourly) as item
-  on conflict (server_id, user_id, activity_date, hour) do update set
-    messages = wrapped_user_hourly.messages + excluded.messages,
-    reactions_given = wrapped_user_hourly.reactions_given + excluded.reactions_given,
-    commands_used = wrapped_user_hourly.commands_used + excluded.commands_used,
-    voice_seconds = wrapped_user_hourly.voice_seconds + excluded.voice_seconds,
-    updated_at = now();
-
-  insert into public.wrapped_command_daily (
-    server_id, user_id, activity_date, command_name, uses
-  )
-  select item->>'server_id', item->>'user_id', (item->>'activity_date')::date,
-    item->>'command_name', coalesce((item->>'uses')::integer, 0)
-  from jsonb_array_elements(p_command_daily) as item
-  on conflict (server_id, user_id, activity_date, command_name) do update set
-    uses = wrapped_command_daily.uses + excluded.uses,
-    updated_at = now();
-
   insert into public.wrapped_guild_daily (
     server_id, activity_date, messages, message_characters, message_words,
     attachments, embeds, stickers, links, reactions_given, commands_used,
@@ -248,26 +151,58 @@ begin
 end;
 $$;
 
--- The dashboard gets no direct access to Wrapped data. The service-role bot
--- is the sole reader/writer; all personal previews are rendered by the bot.
 alter table public.wrapped_guild_settings enable row level security;
 alter table public.wrapped_user_preferences enable row level security;
 alter table public.wrapped_user_daily enable row level security;
-alter table public.wrapped_user_channel_daily enable row level security;
-alter table public.wrapped_user_hourly enable row level security;
-alter table public.wrapped_command_daily enable row level security;
 alter table public.wrapped_guild_daily enable row level security;
+alter table public.wrapped_releases enable row level security;
 
 revoke all on table public.wrapped_guild_settings, public.wrapped_user_preferences,
-  public.wrapped_user_daily, public.wrapped_user_channel_daily,
-  public.wrapped_user_hourly, public.wrapped_command_daily,
-  public.wrapped_guild_daily from anon, authenticated;
+  public.wrapped_user_daily, public.wrapped_guild_daily, public.wrapped_releases from anon, authenticated;
 grant select, insert, update, delete on table public.wrapped_guild_settings,
   public.wrapped_user_preferences, public.wrapped_user_daily,
-  public.wrapped_user_channel_daily, public.wrapped_user_hourly,
-  public.wrapped_command_daily, public.wrapped_guild_daily to service_role;
+  public.wrapped_guild_daily, public.wrapped_releases to service_role;
+revoke all on function public.wrapped_apply_totals(jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.wrapped_apply_totals(jsonb, jsonb) to service_role;
 
-revoke all on function public.wrapped_apply_activity(jsonb, jsonb, jsonb, jsonb, jsonb)
-  from public, anon, authenticated;
-grant execute on function public.wrapped_apply_activity(jsonb, jsonb, jsonb, jsonb, jsonb)
-  to service_role;
+create or replace function public.wrapped_dashboard_overview(p_server_id text, p_year integer)
+returns jsonb
+language sql stable security invoker
+set search_path = public
+as $$
+  with days as (
+    select * from public.wrapped_guild_daily
+    where server_id = p_server_id
+      and activity_date >= make_date(p_year, 1, 1)
+      and activity_date < make_date(p_year + 1, 1, 1)
+  ), months as (
+    select extract(month from activity_date)::integer as month,
+      sum(messages) as messages, sum(voice_seconds) as voice_seconds
+    from days group by 1
+  )
+  select jsonb_build_object(
+    'totals', (select jsonb_build_object(
+    'messages', coalesce(sum(messages), 0),
+    'message_characters', coalesce(sum(message_characters), 0),
+    'message_words', coalesce(sum(message_words), 0),
+    'attachments', coalesce(sum(attachments), 0),
+    'embeds', coalesce(sum(embeds), 0),
+    'stickers', coalesce(sum(stickers), 0),
+    'links', coalesce(sum(links), 0),
+    'reactions_given', coalesce(sum(reactions_given), 0),
+    'commands_used', coalesce(sum(commands_used), 0),
+    'voice_seconds', coalesce(sum(voice_seconds), 0),
+    'stream_seconds', coalesce(sum(stream_seconds), 0),
+    'video_seconds', coalesce(sum(video_seconds), 0),
+    'members_joined', coalesce(sum(members_joined), 0),
+    'members_left', coalesce(sum(members_left), 0)) from days),
+    'active_users', (select count(distinct user_id) from public.wrapped_user_daily
+      where server_id = p_server_id and activity_date >= make_date(p_year, 1, 1)
+      and activity_date < make_date(p_year + 1, 1, 1)),
+    'months', coalesce((select jsonb_agg(to_jsonb(months) order by month) from months), '[]'::jsonb),
+    'released_at', (select released_at from public.wrapped_releases
+      where server_id = p_server_id and year = p_year)
+  );
+$$;
+revoke all on function public.wrapped_dashboard_overview(text, integer) from public, anon, authenticated;
+grant execute on function public.wrapped_dashboard_overview(text, integer) to service_role;

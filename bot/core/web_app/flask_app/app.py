@@ -2870,3 +2870,10 @@ register_feature_suggest_routes(
 
 from .open_api_routes import register_open_api_routes
 register_open_api_routes(app)
+
+from .wrapped_routes import register_wrapped_routes
+register_wrapped_routes(
+    app, login_required, service_sb, _is_mbl, _dashboard_access_rank,
+    _load_all_server_ids, _cached_guild, log,
+    lambda name, params: get_service_supabase().rpc(name, params),
+)

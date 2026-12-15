@@ -1,0 +1,31 @@
+.wrapped-content { width: 100%; max-width: 1200px; margin: 0 auto; padding: clamp(16px, 3vw, 40px); }
+.wrapped-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 24px 0; }
+.wrapped-filters label { display: grid; gap: 6px; color: var(--muted-text, #82918b); font-size: .85rem; }
+.wrapped-filters select, .wrapped-filters input, .wrapped-content button {
+  border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  background: var(--surface); color: var(--text); font: inherit;
+}
+.wrapped-content button { cursor: pointer; font-weight: 700; }
+.wrapped-content button:disabled { opacity: .55; cursor: default; }
+.wrapped-banner {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px;
+  padding: clamp(20px, 4vw, 40px); border-radius: 20px; color: #fff;
+  background: linear-gradient(120deg, #123f54, #087d77 55%, #3c9870);
+  box-shadow: var(--shadow);
+}
+.wrapped-banner h2 { font-size: clamp(1.7rem, 3vw, 2.7rem); margin: 4px 0; }
+.wrapped-banner p { margin: 4px 0; }
+.wrapped-banner .eyebrow { color: #b6f4d2; }
+.wrapped-banner button { background: #e7fff0; color: #124a38; border-color: transparent; }
+.wrapped-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 12px; }
+.wrapped-metric, .wrapped-chart-panel {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+}
+.wrapped-metric strong { display: block; font-size: 1.65rem; color: var(--primary); }
+.wrapped-metric span, .wrapped-chart-panel p { color: var(--muted-text); font-size: .85rem; }
+.wrapped-chart-panel { margin-top: 20px; }
+.wrapped-chart { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 5px; align-items: end; margin-top: 20px; }
+.wrapped-bar { display: grid; justify-items: center; gap: 5px; font-size: .7rem; }
+.wrapped-bar i { display: block; width: min(100%, 34px); border-radius: 6px 6px 0 0; background: linear-gradient(#35c492, #087d77); }
+#wrappedMessage { min-height: 1.4em; }
+@media (max-width: 520px) { .wrapped-chart { gap: 2px; } .wrapped-bar { font-size: .6rem; } }

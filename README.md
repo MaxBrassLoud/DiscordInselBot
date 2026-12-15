@@ -503,11 +503,29 @@ Zum Testen einen separaten Server und einen eingeschränkten Key verwenden.
   enthalten. Zugriff auf Logs, Transkripte und Backups einschränken und
   Aufbewahrungsfristen festlegen.
 - Wrapped speichert aggregierte Aktivitätsdaten wie Nachrichtenanzahl,
-  Wort- und Medienzahlen, Reaktionen und Voice-Zeit. Nachrichten- und
-  Sprachinhalte werden für Wrapped nicht gespeichert. `/wrapped tracking`
+  Wort- und Medienzahlen, Reaktionen, die Gesamtzahl der Bot-Befehle und
+  Voice-Zeit als Tageszähler. Einzelne Befehlsnamen, Kanal-IDs, Uhrzeiten,
+  Nachrichten- und Sprachinhalte werden nicht gespeichert. `/wrapped tracking`
   deaktiviert auf Wunsch die persönliche Erfassung und löscht bisherige
-  persönliche Wrapped-Aggregate des Servers. `/wrapped server` pausiert
-  die neue Erfassung serverweit.
+  persönliche Wrapped-Aggregate des Servers. Bereits gebildete Serversummen
+  bleiben erhalten. `/wrapped server` pausiert die neue Erfassung serverweit.
+- Im Dashboard zeigt **Nutzer → Insel Wrapped** die persönlichen Jahreswerte
+  auf Servern mit entsprechender Berechtigung. Der Reiter **Wrapped** zeigt
+  Web-Administratoren die Serverstatistik. Mit **Wrapped für alle starten**
+  wird das gewählte Jahr für den Server freigegeben. Mitglieder können ihren
+  interaktiven, privaten Rückblick mit `/wrapped start` öffnen. Die Werte
+  werden beim Öffnen neu berechnet. Es werden keine Direktnachrichten versendet.
+
+### Bestehende Wrapped-Installation umstellen
+
+1. Datenbank-Backup erstellen. Das spätere Bereinigungsskript löscht die alten
+   Detailtabellen dauerhaft. Die bestehenden Tageszähler bleiben erhalten.
+2. `sql/wrapped.sql` im Supabase SQL Editor ausführen.
+3. Den aktualisierten Bot und das Dashboard bereitstellen. Alte Bot-Prozesse
+   vorher beenden, damit sie keine neuen Detaildaten mehr schreiben.
+4. `sql/wrapped_simplify_existing.sql` ausführen. Alte Backups können weiterhin
+   Detaildaten enthalten und unterliegen der Backup-Aufbewahrung. Beim
+   Wiederherstellen werden die entfernten Detailtabellen übersprungen.
 
 ## Entwicklung und Tests
 

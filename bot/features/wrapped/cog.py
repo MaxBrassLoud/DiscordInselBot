@@ -1,8 +1,8 @@
 """Collect aggregate Discord activity for the annual Insel Wrapped.
 
 The collector deliberately never writes message text, attachment names, emoji
-names, voice contents, presence, or message IDs. It batches anonymous-looking
-per-user counters and local time buckets, which is enough for a useful recap.
+names, voice contents, presence, or message IDs. It batches per-user and
+server daily totals without storing command names, channels, or hourly activity.
 """
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ from bot.core.guild_time import get_timezone
 from bot.core.supabase_client import get_service_supabase
 from bot.utils.logger import get_logger
 from bot.utils.permissions import has_admin_rights
+from .presentation import WrappedPages, wrapped_page
 from .service import (
     YearSummary,
     build_year_summary,
-    command_path,
     message_metadata,
-    split_interval_by_local_hour,
+    split_interval_by_local_day,
 )
 
 
@@ -43,8 +43,6 @@ DAILY_METRICS = (
     "stickers", "links", "reactions_given", "reactions_received", "commands_used",
     "voice_seconds", "stream_seconds", "video_seconds",
 )
-CHANNEL_METRICS = ("messages", "attachments", "embeds", "stickers", "voice_seconds")
-HOURLY_METRICS = ("messages", "reactions_given", "commands_used", "voice_seconds")
 GUILD_METRICS = (
     "messages", "message_characters", "message_words", "attachments", "embeds",
     "stickers", "links", "reactions_given", "commands_used", "voice_seconds",
@@ -67,7 +65,6 @@ class CacheValue:
 
 @dataclass
 class VoiceSession:
-    channel_id: str
     checkpoint: datetime
     streaming: bool
     video: bool
@@ -102,9 +99,6 @@ class WrappedCog(commands.Cog):
         self._guild_cache: dict[str, CacheValue] = {}
         self._preference_cache: dict[tuple[str, str], CacheValue] = {}
         self._user_daily: DefaultDict[tuple[str, str, str], dict[str, int]] = defaultdict(dict)
-        self._user_channel_daily: DefaultDict[tuple[str, str, str, str], dict[str, int]] = defaultdict(dict)
-        self._user_hourly: DefaultDict[tuple[str, str, str, int], dict[str, int]] = defaultdict(dict)
-        self._command_daily: DefaultDict[tuple[str, str, str, str], dict[str, int]] = defaultdict(dict)
         self._guild_daily: DefaultDict[tuple[str, str], dict[str, int]] = defaultdict(dict)
         self._voice_sessions: dict[tuple[str, str], VoiceSession] = {}
         self._privacy_deletions: set[tuple[str, str]] = set()
@@ -215,8 +209,6 @@ class WrappedCog(commands.Cog):
         config: GuildTrackingConfig,
         metrics: dict[str, int],
         *,
-        channel_id: str | None = None,
-        command_name: str | None = None,
         include_guild: bool = True,
     ) -> None:
         if (server_id, user_id) in self._privacy_deletions:
@@ -224,18 +216,6 @@ class WrappedCog(commands.Cog):
         local = event_at.astimezone(get_timezone(config.timezone_name))
         day = local.date().isoformat()
         self._add(self._user_daily[(server_id, user_id, day)], metrics, DAILY_METRICS)
-        self._add(
-            self._user_hourly[(server_id, user_id, day, local.hour)], metrics, HOURLY_METRICS
-        )
-        if channel_id:
-            self._add(
-                self._user_channel_daily[(server_id, user_id, channel_id, day)],
-                metrics,
-                CHANNEL_METRICS,
-            )
-        if command_name:
-            command_bucket = self._command_daily[(server_id, user_id, day, command_name)]
-            command_bucket["uses"] = command_bucket.get("uses", 0) + 1
         if include_guild:
             self._add(self._guild_daily[(server_id, day)], metrics, GUILD_METRICS)
         self._mark_event()
@@ -262,19 +242,13 @@ class WrappedCog(commands.Cog):
         if (server_id, user_id) in self._privacy_deletions:
             return
         tz = get_timezone(config.timezone_name)
-        for day, hour, seconds in split_interval_by_local_hour(session.checkpoint, end, tz):
+        for day, seconds in split_interval_by_local_day(session.checkpoint, end, tz):
             metrics = {"voice_seconds": seconds}
             if session.streaming:
                 metrics["stream_seconds"] = seconds
             if session.video:
                 metrics["video_seconds"] = seconds
             self._add(self._user_daily[(server_id, user_id, day)], metrics, DAILY_METRICS)
-            self._add(self._user_hourly[(server_id, user_id, day, hour)], metrics, HOURLY_METRICS)
-            self._add(
-                self._user_channel_daily[(server_id, user_id, session.channel_id, day)],
-                metrics,
-                CHANNEL_METRICS,
-            )
             self._add(self._guild_daily[(server_id, day)], metrics, GUILD_METRICS)
             self._mark_event()
 
@@ -285,10 +259,7 @@ class WrappedCog(commands.Cog):
     # Batched persistence
     # ------------------------------------------------------------------
     def _drain_pending(self) -> dict[str, list[dict[str, object]]] | None:
-        if not any((
-            self._user_daily, self._user_channel_daily, self._user_hourly,
-            self._command_daily, self._guild_daily,
-        )):
+        if not any((self._user_daily, self._guild_daily)):
             return None
 
         payload: dict[str, list[dict[str, object]]] = {
@@ -296,36 +267,12 @@ class WrappedCog(commands.Cog):
                 {"server_id": server, "user_id": user, "activity_date": day, **metrics}
                 for (server, user, day), metrics in self._user_daily.items()
             ],
-            "p_user_channel_daily": [
-                {
-                    "server_id": server, "user_id": user, "channel_id": channel,
-                    "activity_date": day, **metrics,
-                }
-                for (server, user, channel, day), metrics in self._user_channel_daily.items()
-            ],
-            "p_user_hourly": [
-                {
-                    "server_id": server, "user_id": user, "activity_date": day,
-                    "hour": hour, **metrics,
-                }
-                for (server, user, day, hour), metrics in self._user_hourly.items()
-            ],
-            "p_command_daily": [
-                {
-                    "server_id": server, "user_id": user, "activity_date": day,
-                    "command_name": command, **metrics,
-                }
-                for (server, user, day, command), metrics in self._command_daily.items()
-            ],
             "p_guild_daily": [
                 {"server_id": server, "activity_date": day, **metrics}
                 for (server, day), metrics in self._guild_daily.items()
             ],
         }
         self._user_daily = defaultdict(dict)
-        self._user_channel_daily = defaultdict(dict)
-        self._user_hourly = defaultdict(dict)
-        self._command_daily = defaultdict(dict)
         self._guild_daily = defaultdict(dict)
         self._event_count = 0
         return payload
@@ -334,22 +281,13 @@ class WrappedCog(commands.Cog):
         for row in payload["p_user_daily"]:
             key = (str(row["server_id"]), str(row["user_id"]), str(row["activity_date"]))
             self._add(self._user_daily[key], row, DAILY_METRICS)
-        for row in payload["p_user_channel_daily"]:
-            key = (str(row["server_id"]), str(row["user_id"]), str(row["channel_id"]), str(row["activity_date"]))
-            self._add(self._user_channel_daily[key], row, CHANNEL_METRICS)
-        for row in payload["p_user_hourly"]:
-            key = (str(row["server_id"]), str(row["user_id"]), str(row["activity_date"]), int(row["hour"]))
-            self._add(self._user_hourly[key], row, HOURLY_METRICS)
-        for row in payload["p_command_daily"]:
-            key = (str(row["server_id"]), str(row["user_id"]), str(row["activity_date"]), str(row["command_name"]))
-            self._add(self._command_daily[key], row, ("uses",))
         for row in payload["p_guild_daily"]:
             key = (str(row["server_id"]), str(row["activity_date"]))
             self._add(self._guild_daily[key], row, GUILD_METRICS)
 
     @staticmethod
     def _write_payload(payload: dict[str, list[dict[str, object]]]) -> None:
-        get_service_supabase().rpc("wrapped_apply_activity", payload).execute()
+        get_service_supabase().rpc("wrapped_apply_totals", payload).execute()
 
     async def flush(self) -> None:
         async with self._flush_lock:
@@ -395,7 +333,6 @@ class WrappedCog(commands.Cog):
         )
         self._record_user_metrics(
             server_id, user_id, message.created_at, config, metrics,
-            channel_id=str(message.channel.id),
         )
         if self._event_count >= FLUSH_EVENT_THRESHOLD:
             await self.flush()
@@ -435,16 +372,13 @@ class WrappedCog(commands.Cog):
             or getattr(interaction.user, "bot", False)
         ):
             return
-        name = command_path(interaction.data)
-        if not name:
-            return
         server_id, user_id = str(interaction.guild_id), str(interaction.user.id)
         config = await self._context_for_user(server_id, user_id)
         if not config:
             return
         self._record_user_metrics(
             server_id, user_id, datetime.now(timezone.utc), config,
-            {"commands_used": 1}, command_name=name,
+            {"commands_used": 1},
         )
         if self._event_count >= FLUSH_EVENT_THRESHOLD:
             await self.flush()
@@ -497,7 +431,6 @@ class WrappedCog(commands.Cog):
             self._record_voice_interval(server_id, user_id, existing, now, config)
         if self._member_voice_is_trackable(member, after) and config:
             self._voice_sessions[key] = VoiceSession(
-                channel_id=str(after.channel.id),
                 checkpoint=now,
                 streaming=bool(after.self_stream),
                 video=bool(after.self_video),
@@ -512,30 +445,32 @@ class WrappedCog(commands.Cog):
         self._initial_voice_sync_done = True
         # Bot downtime is deliberately not inferred. We start from now, so the
         # recap never claims voice time the bot did not observe itself.
-        now = datetime.now(timezone.utc)
         started = 0
         for guild in self.bot.guilds:
             config = await self._context_for_guild(str(guild.id))
             if not config:
                 continue
-            for channel in guild.voice_channels:
-                for member in channel.members:
-                    if (
-                        member.bot
-                        or not member.voice
-                        or not self._member_voice_is_trackable(member, member.voice)
-                    ):
-                        continue
-                    if not await self._user_tracking_enabled(str(guild.id), str(member.id)):
-                        continue
-                    self._voice_sessions[(str(guild.id), str(member.id))] = VoiceSession(
-                        channel_id=str(channel.id),
-                        checkpoint=now,
-                        streaming=bool(member.voice.self_stream),
-                        video=bool(member.voice.self_video),
-                    )
-                    started += 1
+            started += await self._start_current_voice_members(guild)
         logger.info("[wrapped] Voice-Erfassung fuer %s Mitglieder gestartet", started)
+
+    async def _start_current_voice_members(self, guild: discord.Guild) -> int:
+        started = 0
+        for channel in guild.voice_channels:
+            for member in channel.members:
+                key = (str(guild.id), str(member.id))
+                if (
+                    member.bot or key in self._voice_sessions or not member.voice
+                    or not self._member_voice_is_trackable(member, member.voice)
+                    or not await self._user_tracking_enabled(*key)
+                ):
+                    continue
+                self._voice_sessions[key] = VoiceSession(
+                    checkpoint=datetime.now(timezone.utc),
+                    streaming=bool(member.voice.self_stream),
+                    video=bool(member.voice.self_video),
+                )
+                started += 1
+        return started
 
     async def _checkpoint_voice_sessions(self):
         now = datetime.now(timezone.utc)
@@ -556,7 +491,6 @@ class WrappedCog(commands.Cog):
                 session.checkpoint = now
                 continue
             self._record_voice_interval(server_id, user_id, session, now, config)
-            session.channel_id = str(member.voice.channel.id)
             session.checkpoint = now
             session.streaming = bool(member.voice.self_stream)
             session.video = bool(member.voice.self_video)
@@ -579,25 +513,12 @@ class WrappedCog(commands.Cog):
     @staticmethod
     def _delete_user_data_sync(server_id: str, user_id: str) -> None:
         sb = get_service_supabase()
-        for table in (
-            "wrapped_user_daily", "wrapped_user_channel_daily", "wrapped_user_hourly",
-            "wrapped_command_daily",
-        ):
-            sb.table(table).delete().eq("server_id", server_id).eq("user_id", user_id).execute()
+        sb.table("wrapped_user_daily").delete().eq("server_id", server_id).eq("user_id", user_id).execute()
 
     def _discard_pending_user_data(self, server_id: str, user_id: str) -> None:
         for key in list(self._user_daily):
             if key[:2] == (server_id, user_id):
                 del self._user_daily[key]
-        for key in list(self._user_channel_daily):
-            if key[:2] == (server_id, user_id):
-                del self._user_channel_daily[key]
-        for key in list(self._user_hourly):
-            if key[:2] == (server_id, user_id):
-                del self._user_hourly[key]
-        for key in list(self._command_daily):
-            if key[:2] == (server_id, user_id):
-                del self._command_daily[key]
         session = self._voice_sessions.get((server_id, user_id))
         if session:
             session.checkpoint = datetime.now(timezone.utc)
@@ -617,12 +538,15 @@ class WrappedCog(commands.Cog):
         self._preference_cache[(server_id, user_id)] = CacheValue(
             aktiviert, time.monotonic() + CACHE_TTL_SECONDS
         )
+        preference_saved = False
         try:
             await asyncio.to_thread(self._set_user_preference_sync, server_id, user_id, aktiviert)
+            preference_saved = True
             if not aktiviert:
-                self._discard_pending_user_data(server_id, user_id)
-                await asyncio.to_thread(self._delete_user_data_sync, server_id, user_id)
-                self._discard_pending_user_data(server_id, user_id)
+                # Wait for any already drained batch before deleting its rows.
+                async with self._flush_lock:
+                    self._discard_pending_user_data(server_id, user_id)
+                    await asyncio.to_thread(self._delete_user_data_sync, server_id, user_id)
                 message = (
                     "✅ Wrapped-Tracking wurde deaktiviert und deine bisherigen persönlichen "
                     "Wrapped-Aggregate aus den aktiven Tabellen auf diesem Server wurden gelöscht. "
@@ -633,13 +557,26 @@ class WrappedCog(commands.Cog):
                 session = self._voice_sessions.get((server_id, user_id))
                 if session:
                     session.checkpoint = datetime.now(timezone.utc)
+                elif isinstance(interaction.user, discord.Member) and interaction.user.voice:
+                    voice = interaction.user.voice
+                    if self._member_voice_is_trackable(interaction.user, voice):
+                        self._voice_sessions[(server_id, user_id)] = VoiceSession(
+                            checkpoint=datetime.now(timezone.utc),
+                            streaming=bool(voice.self_stream),
+                            video=bool(voice.self_video),
+                        )
                 message = "✅ Wrapped-Tracking ist aktiv. Ab jetzt werden nur die beschriebenen Aggregate erfasst."
             await interaction.response.send_message(message, ephemeral=True)
         except Exception as error:
             self._preference_cache.pop((server_id, user_id), None)
-            self._privacy_deletions.discard(deletion_key)
+            if aktiviert or not preference_saved:
+                self._privacy_deletions.discard(deletion_key)
             logger.error("[wrapped] Tracking-Einstellung konnte nicht gespeichert werden: %s", error)
-            await interaction.response.send_message("❌ Die Einstellung konnte nicht gespeichert werden.", ephemeral=True)
+            message = (
+                "Tracking ist deaktiviert, die Löschung konnte nicht abgeschlossen werden. Bitte erneut versuchen."
+                if preference_saved and not aktiviert else "Die Einstellung konnte nicht gespeichert werden."
+            )
+            await interaction.response.send_message(message, ephemeral=True)
 
     @wrapped.command(name="info", description="Zeigt, welche Wrapped-Metadaten gespeichert werden")
     async def wrapped_info(self, interaction: discord.Interaction):
@@ -656,7 +593,8 @@ class WrappedCog(commands.Cog):
             value=(
                 "Nachrichten-, Wort-, Zeichen-, Link- und Medienanzahl; Reaktionen "
                 "gegeben/erhalten; Nutzung von Bot-Befehlen; Voice-, Stream- und "
-                "Videozeit; lokale Stunde, Tag und Kanal-ID."
+                "Videozeit als Tageszähler pro Nutzer und Server. Befehlsnamen, "
+                "Kanal-IDs und einzelne Uhrzeiten werden nicht gespeichert."
             ),
             inline=False,
         )
@@ -699,45 +637,90 @@ class WrappedCog(commands.Cog):
             return
         server_id = str(interaction.guild_id)
         try:
+            previous = await self._guild_config(server_id)
             await asyncio.to_thread(self._set_guild_enabled_sync, server_id, aktiviert)
-            cached = self._guild_cache.get(server_id)
-            tz = cached.value.timezone_name if cached else "Europe/Berlin"  # type: ignore[union-attr]
-            retention = cached.value.retention_years if cached else DEFAULT_RETENTION_YEARS  # type: ignore[union-attr]
             self._guild_cache[server_id] = CacheValue(
-                GuildTrackingConfig(aktiviert, tz, retention), time.monotonic() + CACHE_TTL_SECONDS
+                GuildTrackingConfig(aktiviert, previous.timezone_name, previous.retention_years),
+                time.monotonic() + CACHE_TTL_SECONDS,
             )
+            if aktiviert and not previous.enabled:
+                # Exclude time spent in voice while the server was paused.
+                for (sid, _), voice_session in self._voice_sessions.items():
+                    if sid == server_id:
+                        voice_session.checkpoint = datetime.now(timezone.utc)
             state = "aktiv" if aktiviert else "pausiert"
             await interaction.response.send_message(
                 f"✅ Insel-Wrapped ist jetzt **{state}**. Bestehende Aggregate bleiben erhalten.",
                 ephemeral=True,
             )
+            if aktiviert and interaction.guild:
+                await self._start_current_voice_members(interaction.guild)
         except Exception as error:
             logger.error("[wrapped] Server-Einstellung konnte nicht gespeichert werden: %s", error)
-            await interaction.response.send_message("❌ Die Einstellung konnte nicht gespeichert werden.", ephemeral=True)
+            if not interaction.response.is_done():
+                await interaction.response.send_message("❌ Die Einstellung konnte nicht gespeichert werden.", ephemeral=True)
 
     @staticmethod
     def _fetch_year_summary_sync(server_id: str, user_id: str, year: int) -> YearSummary:
         start, end = _current_year_limit(year)
         sb = get_service_supabase()
 
-        def rows(table: str) -> list[dict]:
-            result = (
-                sb.table(table)
-                .select("*")
-                .eq("server_id", server_id)
-                .eq("user_id", user_id)
-                .gte("activity_date", start)
-                .lt("activity_date", end)
-                .execute()
-            )
-            return result.data or []
+        result = (
+            sb.table("wrapped_user_daily")
+            .select("*")
+            .eq("server_id", server_id)
+            .eq("user_id", user_id)
+            .gte("activity_date", start)
+            .lt("activity_date", end)
+            .execute()
+        )
+        return build_year_summary(year, result.data or [])
 
-        return build_year_summary(
-            year,
-            rows("wrapped_user_daily"),
-            rows("wrapped_user_channel_daily"),
-            rows("wrapped_user_hourly"),
-            rows("wrapped_command_daily"),
+    @staticmethod
+    def _is_released_sync(server_id: str, year: int) -> bool:
+        return bool(
+            get_service_supabase().table("wrapped_releases")
+            .select("year").eq("server_id", server_id).eq("year", year).limit(1).execute().data
+        )
+
+    @wrapped.command(name="start", description="Starte dein persönliches Insel Wrapped")
+    @app_commands.describe(jahr="Das Jahr des Rückblicks, standardmäßig das aktuelle Jahr")
+    async def wrapped_start(self, interaction: discord.Interaction, jahr: int | None = None):
+        if not interaction.guild_id:
+            await interaction.response.send_message("Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        server_id, user_id = str(interaction.guild_id), str(interaction.user.id)
+        config = await self._context_for_user(server_id, user_id)
+        if not config:
+            await interaction.followup.send("Dein Wrapped-Tracking ist derzeit deaktiviert.", ephemeral=True)
+            return
+        current_year = datetime.now(get_timezone(config.timezone_name)).year
+        year = jahr if jahr is not None else current_year
+        if not 2020 <= year <= current_year:
+            await interaction.followup.send("Bitte wähle ein gültiges, bereits begonnenes Jahr.", ephemeral=True)
+            return
+        try:
+            if not await asyncio.to_thread(self._is_released_sync, server_id, year):
+                await interaction.followup.send(
+                    f"Das Insel Wrapped {year} wurde auf diesem Server noch nicht gestartet.", ephemeral=True
+                )
+                return
+            await self._checkpoint_voice_sessions()
+            await self.flush()
+            summary = await asyncio.to_thread(self._fetch_year_summary_sync, server_id, user_id, year)
+        except Exception as error:
+            logger.error("[wrapped] Start fehlgeschlagen: %s", error)
+            await interaction.followup.send("Dein Wrapped konnte nicht geladen werden.", ephemeral=True)
+            return
+        if not summary.active_days:
+            await interaction.followup.send("Für dieses Jahr liegen noch keine Wrapped-Daten vor.", ephemeral=True)
+            return
+        name = discord.utils.escape_markdown(discord.utils.escape_mentions(interaction.user.display_name))
+        await interaction.followup.send(
+            embed=wrapped_page(summary, name, 0),
+            view=WrappedPages(summary, interaction.user.id, name),
+            ephemeral=True,
         )
 
     @wrapped.command(name="vorschau", description="Zeigt deine bisherige Jahresrückblick-Vorschau")
@@ -790,12 +773,7 @@ class WrappedCog(commands.Cog):
             ),
             inline=True,
         )
-        peak = f"{summary.peak_hour:02d}:00 Uhr" if summary.peak_hour is not None else "–"
-        channel = f"<#{summary.favourite_channel_id}>" if summary.favourite_channel_id else "–"
-        embed.add_field(name="🕒 Aktivste Zeit", value=peak, inline=True)
-        embed.add_field(name="📍 Lieblingsort", value=channel, inline=True)
-        if summary.favourite_command:
-            embed.add_field(name="🤖 Meistgenutzter Befehl", value=f"`/{summary.favourite_command}`", inline=False)
+        embed.add_field(name="🤖 Bot-Befehle", value=_format_number(summary.commands_used), inline=True)
         embed.set_footer(text="Vorschau aus aggregierten Metadaten – der finale Jahresrückblick kommt zum Jahresende.")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -820,8 +798,7 @@ class WrappedCog(commands.Cog):
     def _purge_old_data_sync(server_id: str, cutoff: str) -> None:
         sb = get_service_supabase()
         for table in (
-            "wrapped_user_daily", "wrapped_user_channel_daily", "wrapped_user_hourly",
-            "wrapped_command_daily", "wrapped_guild_daily",
+            "wrapped_user_daily", "wrapped_guild_daily",
         ):
             sb.table(table).delete().eq("server_id", server_id).lt("activity_date", cutoff).execute()
 

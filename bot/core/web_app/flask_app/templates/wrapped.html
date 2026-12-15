@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Insel Wrapped – Dashboard</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/wrapped.css') }}">
+</head>
+<body class="app-body">
+<div class="app-shell">
+  <aside class="app-sidebar" id="appSidebar" aria-label="Hauptnavigation">
+    <a class="app-brand" href="{{ url_for('dashboard') }}">
+      <img src="{{ url_for('static', filename='assets/logo.jpg') }}" alt="">
+      <span>Insel <b>Bot</b></span>
+    </a>
+    <nav class="app-nav">
+      <p class="app-nav-label">Arbeitsbereich</p>
+      <a class="app-nav-link" href="{{ url_for('dashboard', server_id=server_id) }}">▦ Übersicht</a>
+      <a class="app-nav-link" href="{{ url_for('tickets', server_id=server_id) }}">▤ Tickets</a>
+      <a class="app-nav-link" href="{{ url_for('applications', server_id=server_id) }}">▧ Bewerbungen</a>
+      <a class="app-nav-link" href="{{ url_for('moderation', server_id=server_id) }}">◇ Moderation</a>
+      <a class="app-nav-link active" aria-current="page" href="{{ url_for('dashboard_wrapped', server_id=server_id) }}">🏝️ Wrapped</a>
+      <a class="app-nav-link" href="{{ url_for('user_profile_page') }}">♙ Nutzer</a>
+    </nav>
+    <div class="app-sidebar-footer">
+      <img class="app-user-avatar" src="{{ user.avatar }}" alt="">
+      <span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span>
+    </div>
+  </aside>
+  <main class="app-main">
+    <header class="app-topbar">
+      <button class="icon-action mobile-menu" type="button" data-wrapped-menu aria-label="Navigation öffnen" aria-expanded="false">☰</button>
+      <div class="breadcrumbs">Arbeitsbereich / Wrapped</div>
+      <button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><span data-theme-label>Dunkel</span></button>
+    </header>
+    <div class="app-content wrapped-content">
+      <header class="page-heading">
+        <div><p class="eyebrow">Jahresrückblick</p><h1>Insel <span>Wrapped.</span></h1>
+          <p>Aktivität der Community und Freigabe des persönlichen Rückblicks.</p></div>
+      </header>
+      <div class="wrapped-filters">
+        <label>Server
+          <select id="wrappedServer">
+            {% for server in servers %}<option value="{{ server.id }}" {% if server.id == server_id %}selected{% endif %}>{{ server.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Jahr <input id="wrappedYear" type="number" min="2020" max="{{ year }}" value="{{ year }}"></label>
+        <button id="wrappedRefresh" type="button">Anzeigen</button>
+      </div>
+      <section class="wrapped-banner">
+        <div><p class="eyebrow">Insel Wrapped</p><h2>Ein Jahr Community</h2>
+          <p id="releaseStatus">Status wird geladen …</p></div>
+        <button id="wrappedRelease" type="button" disabled>Wrapped für alle starten</button>
+      </section>
+      <p id="wrappedMessage" role="status" aria-live="polite"></p>
+      <div id="wrappedMetrics" class="wrapped-metrics"></div>
+      <section class="wrapped-chart-panel">
+        <h2>Aktivität im Jahresverlauf</h2>
+        <p>Nachrichten pro Monat</p>
+        <div id="wrappedChart" class="wrapped-chart"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="app-scrim" data-wrapped-scrim></div>
+<script src="{{ url_for('static', filename='js/wrapped.js') }}" defer></script>
+</body>
+</html>
