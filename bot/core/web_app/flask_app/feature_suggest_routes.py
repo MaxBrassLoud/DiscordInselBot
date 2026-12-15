@@ -321,15 +321,26 @@ def register_feature_suggest_routes(app, login_required, get_bot=None):
         sb = get_supabase()
         rows = (sb.table("feature_suggestions")
                   .select("*").order("created_at", desc=True).execute().data or [])
-        for s in rows:
-            s["comments"] = (sb.table("feature_suggestion_comments")
-                               .select("*").eq("suggestion_id", s["id"])
-                               .order("created_at").execute().data or [])
+        # Summary mode avoids a separate history query for every board card.
+        # Preserve the full response for existing clients.
+        if request.args.get("summary") != "1":
+            for s in rows:
+                s["comments"] = (sb.table("feature_suggestion_comments")
+                                   .select("*").eq("suggestion_id", s["id"])
+                                   .order("created_at").execute().data or [])
         return jsonify({
             "suggestions": rows,
             "statuses":    STATUSES,
             "priorities":  PRIORITIES,
         })
+
+    @app.route("/api/features/<int:sid>", methods=["GET"])
+    @mbl_required
+    def api_features_detail(sid: int):
+        suggestion = _load_suggestion_with_comments(get_supabase(), sid)
+        if suggestion is None:
+            return jsonify({"error": "Nicht gefunden."}), 404
+        return jsonify({"suggestion": suggestion})
 
     @app.route("/api/features", methods=["POST"])
     @mbl_required
@@ -385,6 +396,11 @@ def register_feature_suggest_routes(app, login_required, get_bot=None):
         new_status = body.get("status")
         new_prio   = body.get("priority")
         comment    = (body.get("comment") or "").strip()
+
+        if new_status is not None and new_status not in STATUSES:
+            return jsonify({"error": "Ungültiger Status."}), 400
+        if new_prio is not None and new_prio not in PRIORITIES:
+            return jsonify({"error": "Ungültige Priorität."}), 400
 
         updates = {"updated_at": datetime.now(timezone.utc).isoformat()}
         if new_status and new_status in STATUSES:
