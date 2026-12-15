@@ -18,6 +18,31 @@ Skripte im Supabase SQL Editor ausgeführt werden:
 1. [`sql/dashboard_users.sql`](sql/dashboard_users.sql)
 2. [`sql/dashboard_rls.sql`](sql/dashboard_rls.sql)
 
+## Insel Wrapped
+
+Für den Jahresrückblick muss vor dem nächsten Bot-Start einmal
+[`sql/wrapped.sql`](sql/wrapped.sql) im Supabase SQL Editor ausgeführt werden.
+Danach sammelt der Bot ausschließlich zusammengefasste Aktivitäts-Metadaten
+für das spätere Insel Wrapped – keine Nachrichteninhalte oder Sprachinhalte.
+
+Pro Mitglied und lokalem Kalendertag werden Nachrichten-, Wort-, Zeichen-,
+Link- und Medienanzahlen, gegebene/erhaltene Reaktionen, Bot-Befehle sowie
+Voice-/Stream-/Videozeit gespeichert. Dazu kommen Stunde und Kanal-ID, damit
+die Jahresauswertung aktive Zeiten und Lieblingsorte ableiten kann. Für den
+Server werden zusätzlich nur aggregierte Tageswerte und Zu-/Abgänge gezählt.
+Die Tagesdaten bleiben standardmäßig für das aktuelle und das vorherige
+Kalenderjahr erhalten und werden dann automatisch bereinigt.
+Bereits erstellte Datenbank-Backups folgen weiterhin der vorhandenen globalen
+Backup-Aufbewahrung.
+
+- `/wrapped info` erklärt die gespeicherten und ausdrücklich nicht gespeicherten Daten.
+- `/wrapped tracking aktiviert:False` deaktiviert die persönliche Erfassung und
+  löscht die bisherigen persönlichen Wrapped-Aggregate auf diesem Server.
+- `/wrapped vorschau` zeigt eine persönliche Zwischenbilanz; so kann die
+  Datengrundlage schon vor dem finalen Wrapped geprüft werden.
+- `/wrapped server aktiviert:False` pausiert die neue Erfassung serverweit
+  (nur Admins), ohne vorhandene Aggregate zu löschen.
+
 In Supabase Auth den Provider **Discord** aktivieren und sowohl
 `<WEB_BASE_URL>/auth/callback` als auch `<WEB_BASE_URL>/vote/callback` als
 Redirect-URLs hinterlegen. Diese Backend-Variablen sind erforderlich:
