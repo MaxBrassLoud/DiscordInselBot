@@ -168,6 +168,8 @@ Die Dateinamen beziehen sich auf `sql/`. Bei Fremdschlüsseln zuerst die
 referenzierte Tabelle erstellen, insbesondere Ticket-Module vor
 Modul-Rollen und Abstimmungen vor Antwort- und Stimmprotokolltabellen.
 `dashboard_rls.sql` nach den Basistabellen und Erweiterungen ausführen.
+Bei bestehenden Installationen anschließend `dashboard_write_sequences.sql` im
+Supabase SQL Editor ausführen. Das Skript ergänzt die Sequenzrechte für schreibbare Dashboard-Tabellen.
 Das Skript aktiviert RLS und entzieht öffentlichen Rollen direkte Tabellenrechte
 mit gezielten Ausnahmen für das Dashboard. Für später neu angelegte Tabellen
 die Rechte und RLS gesondert prüfen.

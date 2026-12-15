@@ -269,6 +269,27 @@ using (creator_id = public.dashboard_discord_id() or public.dashboard_is_owner()
 drop policy if exists "dashboard owner manages feature suggestions" on public.feature_suggestions;
 create policy "dashboard owner manages feature suggestions" on public.feature_suggestions for all to authenticated
 using (public.dashboard_is_owner()) with check (public.dashboard_is_owner());
+
+-- Restore sequence USAGE only for tables the dashboard can write. Table INSERT
+-- grants do not cover BIGSERIAL defaults; RLS still controls row access.
+do $$
+declare
+    table_name text;
+    sequence_name text;
+begin
+    foreach table_name in array array[
+        'ticket_servers', 'settings', 'voice_creator_config',
+        'voice_channels', 'role_modules', 'ticket_modules', 'ticket_module_roles',
+        'stream_notifications_config', 'stream_notifications_accounts',
+        'feature_suggestions', 'feature_suggestion_comments',
+        'voting_responses', 'voting_voter_log'
+    ] loop
+        sequence_name := pg_get_serial_sequence(format('public.%I', table_name), 'id');
+        if sequence_name is not null then
+            execute format('grant usage on sequence %s to authenticated', sequence_name);
+        end if;
+    end loop;
+end $$;
 drop policy if exists "dashboard reads feature comments" on public.feature_suggestion_comments;
 create policy "dashboard reads feature comments" on public.feature_suggestion_comments for select to authenticated
 using (

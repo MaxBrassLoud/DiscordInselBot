@@ -7,7 +7,10 @@ command handlers from having to know invitation or state defaults.
 """
 from __future__ import annotations
 
+import errno
+import random
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -18,6 +21,19 @@ logger = get_logger("stream_notifications.manager")
 
 INVITATION_TTL_HOURS = 7 * 24
 ACTIVE_INVITATION_STATUS = "accepted"
+UPDATE_ATTEMPTS = 3
+
+
+def _is_temporary_resource_error(exc: BaseException) -> bool:
+    """Recognise EAGAIN even when the HTTP client wraps the OS error."""
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, OSError) and current.errno in {errno.EAGAIN, errno.EWOULDBLOCK}:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def utcnow_iso() -> str:
@@ -266,14 +282,21 @@ class StreamAccountManager:
     def update_account(account_id: int, fields: dict[str, Any]) -> bool:
         if not fields:
             return True
-        try:
-            get_supabase().table("stream_notifications_accounts").update(fields).eq(
-                "id", int(account_id)
-            ).execute()
-            return True
-        except Exception as exc:
-            logger.error("[manager] Account %s aktualisieren: %s", account_id, exc)
-            return False
+        for attempt in range(UPDATE_ATTEMPTS):
+            try:
+                get_supabase().table("stream_notifications_accounts").update(fields).eq(
+                    "id", int(account_id)
+                ).execute()
+                return True
+            except Exception as exc:
+                if _is_temporary_resource_error(exc) and attempt < UPDATE_ATTEMPTS - 1:
+                    # This synchronous method runs in a worker thread. Spread retries
+                    # across concurrent checks to avoid another burst of requests.
+                    time.sleep(random.uniform(0.1, 0.3) * (2 ** attempt))
+                    continue
+                logger.exception("[manager] Account %s aktualisieren: %s", account_id, exc)
+                return False
+        return False
 
     @staticmethod
     def claim_live_transition(account_id: int, started_at: str) -> bool:
