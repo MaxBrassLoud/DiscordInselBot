@@ -24,7 +24,7 @@ import threading
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
 try:
     import requests
@@ -60,6 +60,35 @@ PURPLE    = "#a855f7"
 
 FONT_UI   = "Segoe UI"
 FONT_MONO = "Consolas"
+
+_PATH_PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _resolve_path_placeholders(path: str, values: dict[str, str]) -> str:
+    def replace(match):
+        name = match.group(1)
+        value = values.get(name, "").strip()
+        if not value:
+            raise ValueError(f"Bitte den Pfadparameter '{name}' ausfüllen.")
+        return quote(value, safe="")
+    return _PATH_PLACEHOLDER.sub(replace, path)
+
+
+def _parse_json_body(method: str, text: str):
+    if method not in _BODY_METHODS or not text.strip():
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Ungültiges JSON in Zeile {exc.lineno}, Spalte {exc.colno}.") from exc
+
+
+def _safe_history_url(url: str) -> str:
+    parts = urlsplit(url)
+    query = [(key, value) for key, value in parse_qsl(parts.query, keep_blank_values=True)
+             if key.lower() != "api_key"]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -143,6 +172,8 @@ class ApiTesterApp(tk.Tk):
         self._endpoints_by_label: dict[str, dict] = {}
         self._selected_endpoint: dict | None = None
         self._param_rows: list[dict] = []
+        self._path_vars: dict[str, tk.StringVar] = {}
+        self._path_values: dict[str, str] = {}
 
         self._setup_ttk_styles()
         self._build_ui()
@@ -498,8 +529,15 @@ class ApiTesterApp(tk.Tk):
         )
         self.endpoint_desc.pack(fill="x", pady=(12, 0))
 
+        self.path_card = make_card(wrap, padx=18, pady=10)
+        tk.Label(self.path_card, text="PFADPARAMETER", font=(FONT_UI, 8, "bold"),
+                 bg=CARD, fg=TEXT3).pack(anchor="w")
+        self.path_container = tk.Frame(self.path_card, bg=CARD)
+        self.path_container.pack(fill="x", pady=(4, 0))
+
         # Params-Karte
         params_card = make_card(wrap, padx=18, pady=14)
+        self._params_card = params_card
         params_card.pack(fill="x", pady=(14, 0))
 
         phead = tk.Frame(params_card, bg=CARD)
@@ -524,9 +562,20 @@ class ApiTesterApp(tk.Tk):
         self.param_container = tk.Frame(params_card, bg=CARD)
         self.param_container.pack(fill="x", pady=(10, 0))
 
+        self.body_card = make_card(wrap, padx=18, pady=10)
+        tk.Label(self.body_card, text="JSON-BODY", font=(FONT_UI, 8, "bold"),
+                 bg=CARD, fg=TEXT3).pack(anchor="w")
+        self.body_text = tk.Text(self.body_card, height=3, font=(FONT_MONO, 10),
+                                 bg=CARD2, fg=TEXT, insertbackground=TEXT,
+                                 relief="flat", wrap="none", padx=8, pady=5, undo=True)
+        self.body_text.pack(fill="x", pady=(5, 0))
+
         # Senden-Leiste
         send_row = tk.Frame(wrap, bg=BG)
+        self._send_row = send_row
         send_row.pack(fill="x", pady=(14, 0))
+        self._request_wrap = wrap
+        self._update_body_visibility()
 
         self.send_btn = FlatButton(
             send_row, "  ▶  Anfrage senden",
@@ -555,6 +604,43 @@ class ApiTesterApp(tk.Tk):
     def _set_method(self, method: str):
         self.method_var.set(method)
         self._refresh_method_segment()
+        if hasattr(self, "_send_row"):
+            self._update_body_visibility()
+
+    def _update_body_visibility(self):
+        if self.method_var.get() in _BODY_METHODS:
+            self.body_card.pack(fill="x", pady=(10, 0), before=self._send_row)
+        else:
+            self.body_card.pack_forget()
+
+    def _set_body(self, body):
+        self.body_text.delete("1.0", tk.END)
+        if body is not None:
+            self.body_text.insert("1.0", json.dumps(body, indent=2, ensure_ascii=False))
+
+    def _show_path_fields(self, path: str, descriptions=()):
+        self._path_values.update({name: var.get() for name, var in self._path_vars.items()})
+        for child in self.path_container.winfo_children():
+            child.destroy()
+        self._path_vars = {}
+        names = list(dict.fromkeys(_PATH_PLACEHOLDER.findall(path)))
+        hints = {item.get("name"): item for item in descriptions}
+        for name in names:
+            row = tk.Frame(self.path_container, bg=CARD)
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text=name, width=16, anchor="w", font=(FONT_MONO, 9, "bold"),
+                     bg=CARD, fg=BLUE).pack(side="left")
+            var = tk.StringVar(value=self._path_values.get(name, ""))
+            self._path_vars[name] = var
+            RoundedEntry(row, var).pack(side="left", fill="x", expand=True)
+            hint = hints.get(name, {}).get("type", "")
+            if hint == "snowflake":
+                tk.Label(row, text="Discord-ID", font=(FONT_UI, 8), bg=CARD, fg=TEXT3).pack(
+                    side="left", padx=8)
+        if names:
+            self.path_card.pack(fill="x", pady=(10, 0), before=self._params_card)
+        else:
+            self.path_card.pack_forget()
 
     def _refresh_method_segment(self):
         current = self.method_var.get()
@@ -968,6 +1054,11 @@ class ApiTesterApp(tk.Tk):
 
         self._set_method(ep.get("method", "GET"))
         self.url_var.set(ep.get("path", ""))
+        self._show_path_fields(ep.get("path", ""), ep.get("placeholders") or ())
+        body = ep.get("body")
+        if ep.get("id") == "tickets.ablehnen" and isinstance(body, dict):
+            body = {**body, "grund": ""}
+        self._set_body(body)
 
         desc = ep.get("description", "")
         tags = "  ·  ".join(ep.get("tags", []))
@@ -1087,7 +1178,9 @@ class ApiTesterApp(tk.Tk):
 
     def _build_full_url(self) -> str:
         base = self.base_url_var.get().strip().rstrip("/")
-        path = self.url_var.get().strip()
+        path = _resolve_path_placeholders(
+            self.url_var.get().strip(), {name: var.get() for name, var in self._path_vars.items()}
+        )
         if path.startswith("http://") or path.startswith("https://"):
             full = path
         else:
@@ -1107,7 +1200,11 @@ class ApiTesterApp(tk.Tk):
         return full
 
     def _copy_url(self):
-        url = self._build_full_url()
+        try:
+            url = self._build_full_url()
+        except ValueError as exc:
+            messagebox.showwarning("Pfadparameter fehlen", str(exc))
+            return
         self.clipboard_clear()
         self.clipboard_append(url)
         self.conn_status.configure(text="📋 URL kopiert", fg=GREEN)
@@ -1123,6 +1220,9 @@ class ApiTesterApp(tk.Tk):
             pass
 
     def _clear_form(self):
+        for var in self._path_vars.values():
+            var.set("")
+        self._set_body(None)
         for row in list(self._param_rows):
             row["value_var"].set("")
         self.raw_text.delete("1.0", tk.END)
@@ -1142,15 +1242,41 @@ class ApiTesterApp(tk.Tk):
     # ══════════════════════════════════════════════════════════════════════════
 
     def _on_send(self):
-        url = self._build_full_url()
+        method = self.method_var.get().upper()
+        try:
+            url = self._build_full_url()
+            body = self.body_text.get("1.0", "end-1c") if method in _BODY_METHODS else ""
+            parsed_body = _parse_json_body(method, body)
+        except ValueError as exc:
+            messagebox.showwarning("Anfrage prüfen", str(exc))
+            return
         if not url:
             messagebox.showwarning("Fehlt",
                                    "Bitte URL eingeben oder Endpunkt wählen.")
             return
-
-        method = self.method_var.get().upper()
+        ticket_action = re.search(
+            r"/open-api/tickets/[^/]+/(uebernehmen|annehmen|ablehnen|schliessen)$",
+            urlsplit(url).path,
+        ) if method == "POST" else None
+        if ticket_action:
+            action = ticket_action.group(1)
+            if not isinstance(parsed_body, dict) or not isinstance(parsed_body.get("bearbeiter"), str) or not parsed_body["bearbeiter"].strip():
+                messagebox.showwarning("Anfrage prüfen", "Bitte einen Bearbeiter im JSON-Body angeben.")
+                return
+            if action == "ablehnen" and (
+                not isinstance(parsed_body.get("grund"), str) or not parsed_body["grund"].strip()
+            ):
+                messagebox.showwarning("Anfrage prüfen", "Bitte einen Ablehnungsgrund angeben.")
+                return
+            if action != "uebernehmen" and not messagebox.askyesno(
+                "Ticket-Aktion bestätigen",
+                f"Die Aktion „{action}“ wird auf dem Bot ausgeführt. Fortfahren?",
+            ):
+                return
 
         headers = {"Accept": "application/json"}
+        if body.strip():
+            headers["Content-Type"] = "application/json"
         api_key = self.key_var.get().strip()
         auth_mode = self.auth_var.get()
         if api_key:
@@ -1171,21 +1297,23 @@ class ApiTesterApp(tk.Tk):
 
         threading.Thread(
             target=self._do_request,
-            args=(method, url, headers),
+            args=(method, url, headers, body if body.strip() else None),
             daemon=True,
         ).start()
 
-    def _do_request(self, method: str, url: str, headers: dict):
+    def _do_request(self, method: str, url: str, headers: dict, body: str | None = None):
         start = datetime.now()
         try:
             resp = requests.request(
-                method=method, url=url, headers=headers, timeout=15,
+                method=method, url=url, headers=headers,
+                data=body.encode("utf-8") if body is not None else None,
+                timeout=100 if "/open-api/tickets/" in url and method == "POST" else 15,
             )
             elapsed_ms = (datetime.now() - start).total_seconds() * 1000
             self.after(0, self._on_response, resp, elapsed_ms)
         except requests.exceptions.Timeout:
             self.after(0, self._on_error,
-                       "Timeout – Server hat nicht innerhalb von 15s geantwortet.")
+                       "Timeout – Server hat nicht rechtzeitig geantwortet. Bei Ticket-Aktionen den Status prüfen.")
         except requests.exceptions.ConnectionError as e:
             self.after(0, self._on_error,
                        f"Verbindungsfehler – läuft die Flask-App?\n{e}")
@@ -1270,7 +1398,9 @@ class ApiTesterApp(tk.Tk):
         entry = {
             "time":   datetime.now().strftime("%H:%M:%S"),
             "method": resp.request.method,
-            "url":    resp.url,
+            "url":    _safe_history_url(resp.url),
+            "body":   resp.request.body.decode("utf-8") if isinstance(resp.request.body, bytes)
+                      else (resp.request.body or ""),
             "status": resp.status_code,
             "ms":     elapsed_ms,
         }
@@ -1338,20 +1468,21 @@ class ApiTesterApp(tk.Tk):
         if 0 <= idx < len(self._history):
             entry = self._history[idx]
             base  = entry["url"].split("?")[0]
-            query = entry["url"].split("?")[1] if "?" in entry["url"] else ""
+            query = urlsplit(entry["url"]).query
 
             self.url_var.set(base)
             self._set_method(entry["method"])
+            self._show_path_fields(base)
+            self.body_text.delete("1.0", tk.END)
+            self.body_text.insert("1.0", entry.get("body", ""))
 
             for row in list(self._param_rows):
                 row["frame"].destroy()
             self._param_rows = []
 
             if query:
-                for pair in query.split("&"):
-                    if "=" in pair:
-                        k, v = pair.split("=", 1)
-                        self._add_param_row(k, v, "", False, "")
+                for k, v in parse_qsl(query, keep_blank_values=True):
+                    self._add_param_row(k, v, "", False, "")
             else:
                 self._add_param_row("", "", "", False, "")
 

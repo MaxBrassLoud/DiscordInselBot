@@ -129,7 +129,8 @@ class ApplicationsCog(commands.Cog):
             expected = {
                 f"app_accept_{app_id}",
                 f"app_reject_{app_id}",
-                f"app_unclaim_{app_id}" if app.get("claimed_by") else f"app_claim_{app_id}",
+                f"app_unclaim_{app_id}" if app.get("claimed_by") and not str(app["claimed_by"]).startswith("api:")
+                else f"app_claim_{app_id}",
             }
 
         if not expected.issubset(self._component_custom_ids(message)):

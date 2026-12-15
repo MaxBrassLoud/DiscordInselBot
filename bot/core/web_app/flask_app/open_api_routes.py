@@ -130,6 +130,14 @@ def _update_last_used(key_id: int):
         pass
 
 
+def _auth_error(payload, status):
+    if request.path.startswith("/open-api/tickets/"):
+        from .ticket_api_routes import error_response
+        code = {401: "ungueltiger_api_key", 403: "keine_berechtigung", 429: "rate_limit"}.get(status, "fehler")
+        return error_response(code, payload.get("error", "Zugriff fehlgeschlagen."), status)
+    return jsonify(payload), status
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # DECORATOR
 # ══════════════════════════════════════════════════════════════════════════════
@@ -141,16 +149,16 @@ def require_api_key(scope: str = "users.read"):
         def wrapper(*args, **kwargs):
             raw = _extract_api_key()
             if not raw:
-                return jsonify({
+                return _auth_error({
                     "error": "API key required",
                     "hint":  "Sende 'X-API-Key: insel_...' oder '?api_key=insel_...'",
-                }), 401
+                }, 401)
 
             key_hash = _hash_key(raw)
             data = _load_api_key(key_hash)
             if not data:
                 time.sleep(0.05)
-                return jsonify({"error": "Invalid or disabled API key"}), 401
+                return _auth_error({"error": "Invalid or disabled API key"}, 401)
 
             if data.get("expires_at"):
                 try:
@@ -158,23 +166,23 @@ def require_api_key(scope: str = "users.read"):
                     if exp.tzinfo is None:
                         exp = exp.replace(tzinfo=timezone.utc)
                     if exp < datetime.now(timezone.utc):
-                        return jsonify({"error": "API key expired"}), 401
+                        return _auth_error({"error": "API key expired"}, 401)
                 except Exception:
-                    pass
+                    return _auth_error({"error": "Invalid API key expiry"}, 401)
 
             limit = int(data.get("rate_limit") or 60)
             if not _check_rate_limit(key_hash, limit):
-                return jsonify({
+                return _auth_error({
                     "error": "Rate limit exceeded",
                     "limit_per_minute": limit,
-                }), 429
+                }, 429)
 
             scopes = {s.strip() for s in (data.get("scopes") or "").split(",") if s.strip()}
             if scope and scope not in scopes and "admin" not in scopes:
-                return jsonify({
+                return _auth_error({
                     "error": f"Missing scope '{scope}'",
                     "your_scopes": sorted(scopes),
-                }), 403
+                }, 403)
 
             _update_last_used(data["id"])
             request.api_key_data = data  # type: ignore[attr-defined]
@@ -230,6 +238,8 @@ def _parse_positive_int(raw, default: int, minimum: int = 0, maximum: int = 100)
 
 def register_open_api_routes(app):
     """Registriert die öffentlichen API-Routen bei der Flask-App."""
+    from .ticket_api_routes import register_ticket_routes
+    register_ticket_routes(app, require_api_key, _get_bot)
 
     # ══════════════════════════════════════════════════════════════════════════
     # GET /open-api/users
@@ -632,6 +642,8 @@ def register_open_api_routes(app):
                 "users.read",
                 "guild.read",
                 "stats.read",
+                "tickets.read",
+                "tickets.write",
                 "admin",
             ],
             "endpoints": [
@@ -644,6 +656,11 @@ def register_open_api_routes(app):
                 "/open-api/whoami",
                 "/open-api/endpoints",
                 "/open-api/health",
+                "/open-api/tickets/{kanal}",
+                "/open-api/tickets/{kanal}/uebernehmen",
+                "/open-api/tickets/{kanal}/annehmen",
+                "/open-api/tickets/{kanal}/ablehnen",
+                "/open-api/tickets/{kanal}/schliessen",
             ],
             "generated_at": datetime.now(timezone.utc).isoformat(),
         })
@@ -676,7 +693,7 @@ def register_open_api_routes(app):
     # Wird vom API-Tester genutzt, um sein Dropdown zu füllen.
     # ══════════════════════════════════════════════════════════════════════════
     @app.route("/open-api/endpoints", methods=["GET"])
-    @require_api_key(scope="users.read")
+    @require_api_key(scope="")
     def open_api_endpoints():
         endpoints = [
             # ── Users ─────────────────────────────────────────────────────
@@ -831,6 +848,8 @@ def register_open_api_routes(app):
             },
         ]
 
+        from .ticket_api_routes import endpoint_descriptions
+        endpoints.extend(endpoint_descriptions())
         return jsonify({
             "ok":           True,
             "api_version":  API_VERSION,

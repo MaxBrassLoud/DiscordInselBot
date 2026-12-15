@@ -13,7 +13,9 @@ Benötigt:
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 import secrets
 import sys
@@ -72,6 +74,25 @@ def hash_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
+def _service_key_from_env() -> str:
+    """Nur serverseitige Supabase-Schlüssel für die Schlüsselverwaltung verwenden."""
+    for variable in ("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_KEY"):
+        key = os.getenv(variable, "").strip()
+        if key.startswith("sb_secret_"):
+            return key
+        # Die JWT-Rolle dient nur zur Konfigurationsprüfung. Supabase prüft die Signatur.
+        try:
+            parts = key.split(".")
+            if len(parts) != 3:
+                continue
+            payload = parts[1] + "=" * (-len(parts[1]) % 4)
+            if json.loads(base64.urlsafe_b64decode(payload)).get("role") == "service_role":
+                return key
+        except (ValueError, TypeError, AttributeError):
+            continue
+    return ""
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # MAIN APP
 # ══════════════════════════════════════════════════════════════════════════════
@@ -97,9 +118,9 @@ class ApiKeyGeneratorApp(tk.Tk):
             self._set_status(f"❌ Supabase-Import fehlgeschlagen: {_SUPABASE_IMPORT_ERR}", RED)
             return
         url = os.getenv("SUPABASE_URL", "").strip()
-        key = os.getenv("SUPABASE_KEY", "").strip()
+        key = _service_key_from_env()
         if not url or not key:
-            self._set_status("❌ SUPABASE_URL / SUPABASE_KEY fehlen in .env", RED)
+            self._set_status("❌ SUPABASE_URL und ein Secret- oder Service-Role-Key werden benötigt.", RED)
             return
         try:
             init_supabase(url, key)
@@ -168,7 +189,7 @@ class ApiKeyGeneratorApp(tk.Tk):
         self._entry(settings, self.scopes_var, width=40
                     ).grid(row=4, column=1, columnspan=2, sticky="w", padx=(10, 0), pady=(10, 4))
 
-        tk.Label(settings, text="Komma-separiert · aktuell verfügbar: users.read, admin",
+        tk.Label(settings, text="Komma-separiert · users.read, guild.read, tickets.read, tickets.write, admin",
                  font=("Segoe UI", 8), bg=CARD, fg=TEXT3
                  ).grid(row=5, column=1, columnspan=2, sticky="w", padx=(10, 0))
 
@@ -345,7 +366,8 @@ class ApiKeyGeneratorApp(tk.Tk):
             messagebox.showerror(
                 "Supabase nicht bereit",
                 "Die Verbindung zu Supabase konnte nicht hergestellt werden.\n\n"
-                "Prüfe SUPABASE_URL und SUPABASE_KEY in der .env-Datei.",
+                "Prüfe SUPABASE_URL und SUPABASE_SECRET_KEY oder "
+                "SUPABASE_SERVICE_ROLE_KEY in der .env-Datei.",
             )
             return
 
@@ -412,7 +434,12 @@ class ApiKeyGeneratorApp(tk.Tk):
             self.after(0, self._on_generate_success,
                        raw_key, label, guild_id, scopes, rate_limit, expires_days)
         except Exception as e:
-            self.after(0, self._on_generate_error, str(e))
+            if getattr(e, "code", None) == "42501":
+                message = ("Supabase verweigert den Tabellenzugriff. Prüfe den Service-Role-Key "
+                           "und führe sql/api_keys.sql im Supabase SQL Editor aus.")
+            else:
+                message = str(e)
+            self.after(0, self._on_generate_error, message)
 
     def _on_generate_success(self, raw_key, label, guild_id, scopes,
                              rate_limit, expires_days):

@@ -399,10 +399,14 @@ class InteractionTimingTests(unittest.IsolatedAsyncioTestCase):
     async def test_claim_defers_before_db_write(self):
         view = self._view(status="open")
         message = mock.AsyncMock()
+        guild = types.SimpleNamespace(id=111)
+        channel = types.SimpleNamespace(id=222, guild=guild, send=mock.AsyncMock())
         interaction = _FakeInteraction(_member(role_ids=[5]), guild_id="111",
-                                       message=message, channel=mock.AsyncMock())
+                                       message=message, channel=channel, guild=guild)
+        app = {"server_id": "111", "app_id": 7, "channel_id": "222", "creator_id": "42", "status": "open"}
 
-        with mock.patch("bot.features.applications.manager.update_application") as upd:
+        with mock.patch("bot.features.applications.actions.load_application", return_value=app), \
+             mock.patch("bot.features.applications.actions.update_application") as upd:
             await view._claim(interaction)
 
         self.assertEqual(len(interaction.response.deferred), 1)

@@ -12,6 +12,7 @@ import discord
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 from .manager import ApplicationManager, load_application, load_app_messages
+from .actions import TicketActionError, perform_action
 
 logger = get_logger("applications.views")
 
@@ -586,6 +587,21 @@ async def acknowledge(interaction: discord.Interaction, *, ephemeral: bool = Fal
         return False
 
 
+async def execute_discord_action(interaction, *, action, app, cfg, bot, channel, reason=None, staff_override=False):
+    try:
+        return await perform_action(action=action, app=app, guild=interaction.guild,
+                                    channel=channel, actor=interaction.user, cfg=cfg,
+                                    bot=bot, reason=reason,
+                                    staff_override=staff_override,
+                                    control_message=interaction.message if action in ("uebernehmen", "abgeben") else None)
+    except TicketActionError as exc:
+        await interaction.followup.send(f"❌ {exc}", ephemeral=True)
+    except Exception:
+        logger.exception("Bewerbungsaktion %s fehlgeschlagen", action)
+        await interaction.followup.send("❌ Die Aktion konnte nicht abgeschlossen werden.", ephemeral=True)
+    return None
+
+
 async def resolve_server_context(interaction: discord.Interaction,
                                  fallback_server_id: str,
                                  fallback_cfg: dict) -> tuple[str, dict]:
@@ -695,7 +711,7 @@ class ApplicationChannelView(discord.ui.View):
             self.add_item(btn_close)
         else:
             # Normale Buttons für offene Bewerbungen
-            if self._claimed_by:
+            if self._claimed_by and not str(self._claimed_by).startswith("api:"):
                 btn_claim = discord.ui.Button(label="🔄 Abgeben",
                                               style=discord.ButtonStyle.secondary,
                                               custom_id=f"app_unclaim_{self.app_id}")
@@ -758,15 +774,13 @@ class ApplicationChannelView(discord.ui.View):
         if not self._is_staff(interaction.user, cfg):
             await self._deny(interaction, cfg, "❌ Nur Staff.")
             return
-        from .manager import update_application
         self.server_id   = server_id
         self.cfg         = cfg
-        self._claimed_by = str(interaction.user.id)
-        update_application(server_id, self.app_id, {"claimed_by": self._claimed_by})
-        self._tolerant = False   # ab jetzt wieder normal rendern
-        self._build()
-        await interaction.message.edit(view=self)
-        await interaction.channel.send(f"✅ {interaction.user.mention} hat die Bewerbung übernommen.")
+        app = {"server_id": server_id, "app_id": self.app_id}
+        result = await execute_discord_action(interaction, action="uebernehmen", app=app,
+                                             cfg=cfg, bot=self.bot, channel=interaction.channel)
+        if result:
+            self._claimed_by = result.get("claimed_by")
 
     async def _unclaim(self, interaction: discord.Interaction):
         if not await acknowledge(interaction):
@@ -779,15 +793,13 @@ class ApplicationChannelView(discord.ui.View):
         if str(interaction.user.id) != str(claimed_by) and not self._is_staff(interaction.user, cfg):
             await self._deny(interaction, cfg, "❌ Nur der Bearbeiter.")
             return
-        from .manager import update_application
         self.server_id   = server_id
         self.cfg         = cfg
-        self._claimed_by = None
-        update_application(server_id, self.app_id, {"claimed_by": None})
-        self._tolerant = False   # ab jetzt wieder normal rendern
-        self._build()
-        await interaction.message.edit(view=self)
-        await interaction.channel.send("🔄 Bewerbung freigegeben.")
+        result = await execute_discord_action(
+            interaction, action="abgeben", app={"server_id": server_id, "app_id": self.app_id},
+            cfg=cfg, bot=self.bot, channel=interaction.channel, staff_override=self._is_staff(interaction.user, cfg))
+        if result:
+            self._claimed_by = None
 
     async def _accept(self, interaction: discord.Interaction):
         if not await acknowledge(interaction, ephemeral=True):
@@ -872,14 +884,8 @@ class AcceptConfirmView(discord.ui.View):
             await interaction.message.edit(view=self)
         except Exception:
             pass
-        await ApplicationManager.accept_application(
-            guild=interaction.guild,
-            channel=self.channel,
-            app=self.app,
-            acceptor=interaction.user,
-            cfg=cfg,
-            bot=self.bot,
-        )
+        await execute_discord_action(interaction, action="annehmen", app=self.app,
+                                     channel=self.channel, cfg=cfg, bot=self.bot)
 
     @discord.ui.button(label="Abbrechen", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -930,11 +936,9 @@ class RejectModal(discord.ui.Modal, title="Bewerbung ablehnen"):
         if not app:
             await interaction.followup.send("❌ Bewerbung nicht gefunden.", ephemeral=True)
             return
-        await ApplicationManager.reject_application(
-            guild=interaction.guild, channel=self.channel,
-            app=app, rejector=interaction.user,
-            reason=self.reason.value, cfg=cfg,
-        )
+        await execute_discord_action(interaction, action="ablehnen", app=app,
+                                     channel=self.channel, cfg=cfg, bot=self.bot,
+                                     reason=self.reason.value)
 
 
 class CloseConfirmView(discord.ui.View):
@@ -970,12 +974,8 @@ class CloseConfirmView(discord.ui.View):
             await interaction.followup.send("Bewerbung nicht gefunden.", ephemeral=True)
             return
 
-        await ApplicationManager.close_application_channel(
-            guild=interaction.guild,
-            channel=self.channel,
-            app=app,
-            closer=interaction.user,
-        )
+        await execute_discord_action(interaction, action="schliessen", app=app,
+                                     channel=self.channel, cfg=cfg, bot=self.bot)
         # Kein weiteres followup nötig, da die Bestätigung bereits erfolgt ist
 
     @discord.ui.button(label="Abbrechen", style=discord.ButtonStyle.secondary)
