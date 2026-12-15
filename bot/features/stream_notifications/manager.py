@@ -29,7 +29,68 @@ def initial_invitation_status(discord_user_id: Optional[str]) -> str:
     return "pending" if discord_user_id else ACTIVE_INVITATION_STATUS
 
 
+def _all_rows(table: str, *order_columns: str) -> list[dict[str, Any]]:
+    rows = []
+    while True:
+        query = get_supabase().table(table).select("*")
+        for column in order_columns:
+            query = query.order(column)
+        page = list(query.range(len(rows), len(rows) + 999).execute().data or [])
+        rows.extend(page)
+        if len(page) < 1000:
+            return rows
+
+
 class StreamAccountManager:
+    # Nicknames are stored per member because one member can link several channels.
+    @staticmethod
+    def get_live_nickname_state(guild_id: str, user_id: str) -> dict[str, Any] | None:
+        # Propagate read errors so a failed read cannot overwrite the original nick.
+        result = get_supabase().table("stream_live_nicknames").select("*").eq(
+            "guild_id", str(guild_id)
+        ).eq("user_id", str(user_id)).limit(1).execute()
+        return dict(result.data[0]) if result.data else None
+
+    @staticmethod
+    def get_live_nickname_states() -> list[dict[str, Any]] | None:
+        try:
+            return _all_rows("stream_live_nicknames", "guild_id", "user_id")
+        except Exception as exc:
+            logger.error("[manager] Live-Namen laden: %s", exc)
+            return None
+
+    @staticmethod
+    def save_live_nickname_state(state: dict[str, Any]) -> bool:
+        try:
+            get_supabase().table("stream_live_nicknames").upsert(
+                state, on_conflict="guild_id,user_id"
+            ).execute()
+            return True
+        except Exception as exc:
+            logger.error("[manager] Live-Namen speichern: %s", exc)
+            return False
+
+    @staticmethod
+    def delete_live_nickname_state(guild_id: str, user_id: str) -> bool:
+        try:
+            get_supabase().table("stream_live_nicknames").delete().eq(
+                "guild_id", str(guild_id)
+            ).eq("user_id", str(user_id)).execute()
+            return True
+        except Exception as exc:
+            logger.error("[manager] Live-Namen löschen: %s", exc)
+            return False
+
+    @staticmethod
+    def get_linked_accounts_for_reconciliation() -> list[dict[str, Any]] | None:
+        """Include paused accounts so stale live roles can also be removed."""
+        try:
+            return [row for row in _all_rows("stream_notifications_accounts", "id")
+                    if row.get("discord_user_id")]
+        except Exception as exc:
+            logger.error("[manager] Verknüpfte Accounts laden: %s", exc)
+            return None
+
     # Configuration ---------------------------------------------------------
     @staticmethod
     def get_config(guild_id: str) -> dict[str, Any]:
@@ -311,6 +372,8 @@ class StreamAccountManager:
         for other in StreamAccountManager.get_accounts_for_discord_user(
             str(account["guild_id"]), str(user_id)
         ):
-            if other.get("id") != account.get("id") and other.get("is_live"):
+            if (other.get("id") != account.get("id") and other.get("is_live")
+                    and other.get("enabled", True) is not False
+                    and other.get("invitation_status") == ACTIVE_INVITATION_STATUS):
                 return True
         return False

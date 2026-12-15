@@ -1,4 +1,14 @@
 # DiscordInselBot
+
+## Live-Namen bei Stream-Benachrichtigungen
+
+Vor dem Bot-Start einmal [`sql/stream_live_nicknames.sql`](sql/stream_live_nicknames.sql)
+im Supabase SQL Editor ausführen. Der Bot speichert dort die ursprünglichen
+Server-Nicknames und setzt während eines Streams den Präfix `🔴 `. Sobald
+kein verknüpfter Kanal mehr live ist, stellt er den Nickname wieder her und
+entfernt die konfigurierte Live-Rolle. Beim Neustart prüft er den Status erneut.
+Der Bot benötigt „Nicknames verwalten“ und „Rollen verwalten“. Seine Rolle
+muss über den betroffenen Mitgliedern und der Live-Rolle stehen.
 This is the Disord Bot for "Die Insel" Discord Server
 
 

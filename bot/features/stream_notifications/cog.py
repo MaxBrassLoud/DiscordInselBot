@@ -29,6 +29,7 @@ from .service import (
     deactivate_account,
     handle_live_transition,
     handle_offline_transition,
+    reconcile_live_members,
     refresh_live_message,
     set_alert_mode,
 )
@@ -615,8 +616,6 @@ class StreamAlertsCog(commands.Cog):
     @tasks.loop(seconds=CHECK_INTERVAL)
     async def _checker_task(self) -> None:
         accounts = await asyncio.to_thread(StreamAccountManager.get_active_accounts)
-        if not accounts:
-            return
         semaphore = asyncio.Semaphore(self.CONCURRENT_CHECKS)
 
         async def guarded(account: dict[str, Any]) -> None:
@@ -627,6 +626,8 @@ class StreamAlertsCog(commands.Cog):
         for result in results:
             if isinstance(result, Exception):
                 logger.error("[stream] Unbehandelter Checker-Fehler: %s", result)
+        # Also repairs changes interrupted by downtime and retries failed Discord edits.
+        await reconcile_live_members(self.bot)
 
     @_checker_task.before_loop
     async def _before_checker(self) -> None:

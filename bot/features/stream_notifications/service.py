@@ -11,6 +11,115 @@ from bot.utils.logger import get_logger
 
 logger = get_logger("stream_notifications.service")
 
+LIVE_PREFIX = "🔴 "
+_nickname_locks: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+def _live_nickname(name: str) -> str:
+    # Discord limits nicknames to 32 characters. Keep whole Unicode characters.
+    budget = 32 - len(LIVE_PREFIX.encode("utf-16-le")) // 2
+    result = ""
+    for character in name:
+        if len((result + character).encode("utf-16-le")) // 2 > budget:
+            break
+        result += character
+    return LIVE_PREFIX + result
+
+
+async def _sync_live_nickname(member: discord.Member, live: bool, *, legacy: bool = False) -> bool:
+    """Persist the original nickname before changing it, including a missing nickname."""
+    from .manager import StreamAccountManager
+
+    key = (member.guild.id, member.id)
+    lock = _nickname_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        guild_id, user_id = map(str, key)
+        try:
+            state = await _manager_call(StreamAccountManager.get_live_nickname_state, guild_id, user_id)
+            current = member.nick
+            if live:
+                if state and current == state["applied_nick"]:
+                    return True
+                if state and current == state.get("original_nick"):
+                    original = current  # A previous attempt stopped before the Discord edit.
+                elif (legacy or state) and current and current.startswith(LIVE_PREFIX):
+                    original = current[len(LIVE_PREFIX):] or None
+                else:
+                    original = current
+                if current and current.startswith(LIVE_PREFIX):
+                    applied = current
+                    if not state and not legacy:
+                        # The member already used this prefix independently.
+                        original = current
+                else:
+                    applied = _live_nickname(current or member.display_name)
+                if not await _manager_call(StreamAccountManager.save_live_nickname_state, {
+                    "guild_id": guild_id, "user_id": user_id,
+                    "original_nick": original, "applied_nick": applied,
+                }):
+                    return False
+                if current != applied:
+                    await member.edit(nick=applied, reason="Stream-Notifier: Stream gestartet")
+                return True
+
+            if state:
+                if current == state["applied_nick"]:
+                    target = state.get("original_nick")
+                elif current and current.startswith(LIVE_PREFIX):
+                    target = current[len(LIVE_PREFIX):] or None
+                else:
+                    target = current  # Preserve a nickname changed while live.
+                if current != target:
+                    await member.edit(nick=target, reason="Stream-Notifier: Stream beendet")
+                return await _manager_call(StreamAccountManager.delete_live_nickname_state, guild_id, user_id)
+            if legacy and current and current.startswith(LIVE_PREFIX):
+                await member.edit(nick=current[len(LIVE_PREFIX):] or None, reason="Stream-Notifier: Stream beendet")
+            return True
+        except Exception as exc:
+            logger.warning("[service] Live-Namen für %s synchronisieren fehlgeschlagen: %s", member.id, exc)
+            return False
+
+
+async def reconcile_live_members(bot: discord.Client) -> None:
+    """Repair live roles and nicknames after checks, including after downtime."""
+    from .manager import StreamAccountManager
+
+    accounts = await _manager_call(StreamAccountManager.get_linked_accounts_for_reconciliation)
+    states = await _manager_call(StreamAccountManager.get_live_nickname_states)
+    if accounts is None or states is None:
+        return
+    members: dict[tuple[str, str], dict[str, bool]] = {}
+    for account in accounts:
+        key = (str(account["guild_id"]), str(account["discord_user_id"]))
+        entry = members.setdefault(key, {"live": False, "legacy": False})
+        entry["live"] |= bool(account.get("is_live") and account.get("enabled", True)
+                              and account.get("invitation_status") == "accepted")
+        entry["legacy"] |= bool(account.get("nickname_prefix_applied"))
+    state_members = set()
+    for state in states:
+        key = (str(state["guild_id"]), str(state["user_id"]))
+        state_members.add(key)
+        members.setdefault(key, {"live": False, "legacy": False})
+    configs: dict[str, dict[str, Any]] = {}
+    for (guild_id, user_id), entry in members.items():
+        guild, member = _guild_and_member(bot, guild_id, user_id)
+        if not guild or not member:
+            continue
+        if guild_id not in configs:
+            configs[guild_id] = await _get_config(guild_id)
+        role = _role(guild, configs[guild_id].get("live_role_id"))
+        if role:
+            if entry["live"]:
+                await _add_role(member, role, "Stream-Notifier: Live-Status synchronisiert")
+            else:
+                await _remove_role(member, role, "Stream-Notifier: Live-Status synchronisiert")
+        if not (entry["live"] or entry["legacy"] or (guild_id, user_id) in state_members):
+            continue
+        if await _sync_live_nickname(member, entry["live"], legacy=entry["legacy"]) and entry["legacy"] and not entry["live"]:
+            for account in accounts:
+                if (str(account["guild_id"]), str(account["discord_user_id"])) == (guild_id, user_id) and account.get("nickname_prefix_applied"):
+                    await _manager_call(StreamAccountManager.update_account, account["id"], {"nickname_prefix_applied": False})
+
 
 def _as_int(value: Any) -> Optional[int]:
     try:
@@ -96,6 +205,7 @@ async def activate_account(bot: discord.Client, account: dict[str, Any]) -> bool
         live_role = _role(guild, config.get("live_role_id"))
         if live_role:
             ok = await _add_role(member, live_role, "Stream-Notifier: Stream ist live") and ok
+        ok = await _sync_live_nickname(member, True) and ok
     return ok
 
 
@@ -120,6 +230,7 @@ async def deactivate_account(bot: discord.Client, account: dict[str, Any]) -> bo
         role = _role(guild, config.get("live_role_id"))
         if role:
             ok = await _remove_role(member, role, "Stream-Notifier: Account entfernt") and ok
+        ok = await _sync_live_nickname(member, False, legacy=bool(account.get("nickname_prefix_applied"))) and ok
     return ok
 
 
@@ -283,6 +394,7 @@ async def handle_live_transition(bot: discord.Client, account: dict[str, Any], l
         live_role = _role(guild, config.get("live_role_id"))
         if live_role:
             await _add_role(member, live_role, "Stream-Notifier: Stream gestartet")
+        await _sync_live_nickname(member, True, legacy=bool(account.get("nickname_prefix_applied")))
 
     message = None
     if guild and account.get("alert_enabled") is not False and config.get("enabled", True) is not False:
@@ -351,6 +463,7 @@ async def handle_offline_transition(
     from .manager import StreamAccountManager, utcnow_iso
 
     guild, member = _guild_and_member(bot, account.get("guild_id"), account.get("discord_user_id"))
+    nickname_cleared = False
     if guild and member:
         keep_live = await _manager_call(StreamAccountManager.user_has_other_live_account, account)
         if not keep_live:
@@ -358,6 +471,9 @@ async def handle_offline_transition(
             live_role = _role(guild, config.get("live_role_id"))
             if live_role:
                 await _remove_role(member, live_role, "Stream-Notifier: Stream beendet")
+            nickname_cleared = await _sync_live_nickname(
+                member, False, legacy=bool(account.get("nickname_prefix_applied"))
+            )
 
     ended_at = utcnow_iso()
     offline_account = {
@@ -381,6 +497,7 @@ async def handle_offline_transition(
         "is_live": False,
         "live_since": None,
         "live_role_given": False,
+        **({"nickname_prefix_applied": False} if nickname_cleared else {}),
         # Message references are valid only for the current live session.
         # The post is edited above once, then the next stream starts fresh.
         "live_message_id": None,
