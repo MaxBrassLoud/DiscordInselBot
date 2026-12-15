@@ -450,11 +450,11 @@ function renderProfile(d) {
   html += renderSection('⛏️', 'Minecraft-Namen', mc.length, `
     ${mc.length === 0 ? '<div class="empty-msg">Kein Minecraft-Name registriert.</div>' : `
     <div style="overflow-x:auto;"><table class="data-table">
-      <thead><tr><th>Server</th><th>Minecraft-Name</th><th>Registriert</th></tr></thead>
+      <thead><tr><th>Server</th><th>Minecraft-Name</th><th>Zuletzt aktualisiert</th></tr></thead>
       <tbody>${mc.map(m => `<tr>
         <td>${esc(m._server_name)}</td>
         <td><span style="color:var(--green);font-weight:600;">⛏ ${esc(m.minecraft_name || '?')}</span></td>
-        <td><span class="mono">${(m.created_at||'').slice(0,10)}</span></td>
+        <td><span class="mono">${(m.updated_at||'').slice(0,10)}</span></td>
       </tr>`).join('')}</tbody>
     </table></div>`}`);
 

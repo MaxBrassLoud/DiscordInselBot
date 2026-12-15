@@ -208,6 +208,13 @@ drop policy if exists "dashboard reads minecraft names" on public.minecraft_name
 create policy "dashboard reads minecraft names" on public.minecraft_names for select to authenticated
 using (public.dashboard_has_server_access(server_id, 1) or user_id = public.dashboard_discord_id());
 
+-- Event previews are visible to dashboard members of the corresponding guild.
+grant select (id, guild_id, title, description, start_time, status, archived)
+    on public.events to authenticated;
+drop policy if exists "dashboard reads events" on public.events;
+create policy "dashboard reads events" on public.events for select to authenticated
+using (public.dashboard_has_server_access(guild_id, 0));
+
 -- Dashboard settings may be changed only by Web-Admins.
 grant select, insert, update, delete on public.settings, public.voice_creator_config,
     public.voice_channels, public.role_modules, public.ticket_modules,

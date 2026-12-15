@@ -170,6 +170,8 @@ Modul-Rollen und Abstimmungen vor Antwort- und Stimmprotokolltabellen.
 `dashboard_rls.sql` nach den Basistabellen und Erweiterungen ausführen.
 Bei bestehenden Installationen anschließend `dashboard_write_sequences.sql` im
 Supabase SQL Editor ausführen. Das Skript ergänzt die Sequenzrechte für schreibbare Dashboard-Tabellen.
+Für die Event-Vorschau anschließend `20261215212157_dashboard_events_read_access.sql`
+ausführen. Das Skript gewährt angemeldeten Dashboard-Mitgliedern Lesezugriff auf Events ihrer Server.
 Das Skript aktiviert RLS und entzieht öffentlichen Rollen direkte Tabellenrechte
 mit gezielten Ausnahmen für das Dashboard. Für später neu angelegte Tabellen
 die Rechte und RLS gesondert prüfen.

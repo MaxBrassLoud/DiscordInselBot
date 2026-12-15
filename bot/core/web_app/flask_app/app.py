@@ -40,6 +40,7 @@ from bot.core.supabase_client import (
     init_supabase as _init_shared_supabase,
     reset_user_access_token,
 )
+from bot.utils.logger import get_logger
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Konfiguration
@@ -321,13 +322,8 @@ PERM_CACHE_TTL   = 60
 ROLES_REFRESH    = 120
 
 import logging
-log = logging.getLogger("insel_web")
+log = get_logger("insel_web")
 log.setLevel(logging.DEBUG)
-if not log.handlers:
-    _h = logging.StreamHandler()
-    _h.setFormatter(logging.Formatter(
-        "[%(asctime)s] [%(name)s] %(levelname)s: %(message)s", datefmt="%H:%M:%S"))
-    log.addHandler(_h)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Supabase: Service-Client + request-scoped RLS-Client
@@ -2442,21 +2438,22 @@ def api_members_search():
         # yet occurred in a display-name field.
         if q.isdigit():
             add_match(q, q, "Discord-ID")
-        try:
-            for row in (sb("tickets").select("creator_id,creator_name").ilike("creator_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("creator_id"), row.get("creator_name"), "Tickets")
-            for row in (sb("applications").select("creator_id,creator_name").ilike("creator_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("creator_id"), row.get("creator_name"), "Bewerbungen")
-            for row in (sb("moderation_logs").select("target_id,target_name").ilike("target_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("target_id"), row.get("target_name"), "Moderation")
-            for row in (sb("minecraft_names").select("user_id,minecraft_name").ilike("minecraft_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("user_id"), row.get("minecraft_name"), "Minecraft")
-            for row in (sb("ticket_messages").select("user_id,user_name").ilike("user_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("user_id"), row.get("user_name"), "Ticket-Nachrichten")
-            for row in (sb("application_messages").select("user_id,user_name").ilike("user_name", f"%{q}%").limit(20).execute().data or []):
-                add_match(row.get("user_id"), row.get("user_name"), "Bewerbungs-Nachrichten")
-        except Exception as e:
-            log.warning(f"[user_search] Datenbanksuche fehlgeschlagen: {e}")
+        sources = (
+            ("tickets", "creator_id", "creator_name", "Tickets"),
+            ("applications", "creator_id", "creator_name", "Bewerbungen"),
+            ("moderation_logs", "target_id", "target_name", "Moderation"),
+            ("minecraft_names", "user_id", "mc_name", "Minecraft"),
+            ("ticket_messages", "user_id", "user_name", "Ticket-Nachrichten"),
+            ("application_messages", "user_id", "user_name", "Bewerbungs-Nachrichten"),
+        )
+        for table, id_column, name_column, source in sources:
+            try:
+                rows = (sb(table).select(f"{id_column},{name_column}")
+                        .ilike(name_column, f"%{q}%").limit(20).execute().data or [])
+                for row in rows:
+                    add_match(row.get(id_column), row.get(name_column), source)
+            except Exception as e:
+                log.warning("[user_search] Datenbanksuche in %s fehlgeschlagen: %s", table, e)
 
         # Enrich historical matches from Discord where possible, without
         # dropping records whose Discord member object no longer exists.
@@ -2790,11 +2787,12 @@ def api_user_profile():
     try:
         for sid in accessible:
             row = sb("minecraft_names").select(
-                "user_id,server_id,minecraft_name,created_at"
+                "user_id,server_id,mc_name,updated_at"
             ).eq("user_id", target_id).eq("server_id", sid).execute().data
             if row:
                 g = _cached_guild(sid)
                 mc = row[0]
+                mc["minecraft_name"] = mc.pop("mc_name", "")
                 mc["_server_name"] = g.get("name", sid) if g else sid
                 mc_names.append(mc)
     except Exception as e:

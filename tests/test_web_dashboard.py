@@ -26,6 +26,71 @@ if _loaded is not None and not hasattr(_loaded, "bind_user_access_token"):
 from bot.core.web_app.flask_app import app as web
 
 
+def test_member_search_uses_minecraft_schema_and_keeps_other_sources(monkeypatch):
+    class Query:
+        def __init__(self, table):
+            self.table = table
+
+        def select(self, columns):
+            if self.table == "minecraft_names":
+                assert columns == "user_id,mc_name"
+            return self
+
+        def ilike(self, column, pattern):
+            if self.table == "minecraft_names":
+                assert (column, pattern) == ("mc_name", "%Steve%")
+            return self
+
+        def limit(self, _limit):
+            return self
+
+        def execute(self):
+            if self.table == "tickets":
+                raise RuntimeError("unavailable")
+            data = [{"user_id": "123", "mc_name": "Steve"}] if self.table == "minecraft_names" else []
+            return SimpleNamespace(data=data)
+
+    monkeypatch.setattr(web, "sb", Query)
+    monkeypatch.setattr(web, "_is_mbl", lambda _user: True)
+    monkeypatch.setattr(web, "_load_all_server_ids", lambda: [])
+    with web.app.test_request_context("/api/members/search?q=Steve&server_id=1"):
+        web.session["user"] = {"id": "owner"}
+        result = web.api_members_search().get_json()
+    assert result == [{"id": "123", "display": "Steve", "avatar": None, "sources": ["Minecraft"]}]
+
+
+def test_profile_maps_minecraft_columns_to_response(monkeypatch):
+    class Query:
+        def __init__(self, table):
+            self.table = table
+
+        def select(self, columns, **_kwargs):
+            if self.table == "minecraft_names":
+                assert columns == "user_id,server_id,mc_name,updated_at"
+            return self
+
+        def __getattr__(self, _name):
+            return lambda *_args, **_kwargs: self
+
+        @property
+        def not_(self):
+            return self
+
+        def execute(self):
+            data = [{"user_id": "123", "server_id": "1", "mc_name": "Steve", "updated_at": "2026-12-15"}] if self.table == "minecraft_names" else []
+            return SimpleNamespace(data=data, count=0)
+
+    monkeypatch.setattr(web, "sb", Query)
+    monkeypatch.setattr(web, "_is_mbl", lambda _user: False)
+    monkeypatch.setattr(web, "_load_all_server_ids", lambda: ["1"])
+    monkeypatch.setattr(web, "_cached_member", lambda *_args: None)
+    monkeypatch.setattr(web, "_cached_guild", lambda *_args: {"name": "Insel"})
+    with web.app.test_request_context("/api/user/profile?user_id=123"):
+        web.session["user"] = {"id": "456", "server_roles": {"1": []}}
+        result = web.api_user_profile().get_json()
+    assert result["mc_names"] == [{"user_id": "123", "server_id": "1", "minecraft_name": "Steve", "updated_at": "2026-12-15", "_server_name": "Insel"}]
+
+
 @pytest.fixture(autouse=True)
 def clear_dashboard_caches():
     """Keep cache behaviour tests isolated from other dashboard tests."""
