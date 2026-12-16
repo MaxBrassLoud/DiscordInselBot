@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Feature vorschlagen – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .fs-wrap { max-width: 640px; margin: 0 auto; padding: 32px 20px; }
@@ -75,7 +76,7 @@ async function submitSuggestion() {
   const desc  = descEl.value.trim();
   const btn   = document.getElementById('fsSubmit');
 
-  if (!title || !desc) { alert('Bitte Titel und Beschreibung ausfüllen.'); return; }
+  if (!title || !desc) { await window.botAlert('Bitte fülle Titel und Beschreibung aus.', {title: 'Angaben fehlen'}); return; }
 
   btn.disabled = true;
   btn.textContent = 'Wird gesendet…';
@@ -94,7 +95,7 @@ async function submitSuggestion() {
     document.getElementById('fsTitle').disabled = true;
     descEl.disabled = true;
   } catch(e) {
-    alert('Fehler: ' + e.message);
+    await window.botAlert(e.message, {title: 'Vorschlag konnte nicht gesendet werden', danger: true});
     btn.disabled = false;
     btn.textContent = '📨 Vorschlag absenden';
   }

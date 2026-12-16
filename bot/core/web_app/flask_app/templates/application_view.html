@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Bewerbung #{{ app_id }} – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .participants-grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 18px; }
@@ -388,7 +389,11 @@ async function runApplicationAction(action) {
     return;
   }
   const prompts = {accept: 'Möchtest du diese Bewerbung annehmen?', reject: 'Möchtest du diese Bewerbung mit dem angegebenen Grund ablehnen?', close: 'Möchtest du diese Bewerbung schließen?'};
-  if (!window.confirm(prompts[action])) return;
+  if (!await window.botConfirm(prompts[action], {
+    title: 'Bewerbung verwalten',
+    confirmText: action === 'accept' ? 'Annehmen' : action === 'reject' ? 'Ablehnen' : 'Schließen',
+    danger: action === 'reject' || action === 'close',
+  })) return;
   const buttons = document.querySelectorAll('#applicationActionButtons button');
   buttons.forEach(button => button.disabled = true);
   const feedback = document.getElementById('applicationActionFeedback');

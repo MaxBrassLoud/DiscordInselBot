@@ -60,6 +60,7 @@ log = logging.getLogger("voting_routes")
 # protocol or authorization logic.
 _VOTING_THEME_BRIDGE = r"""
 <script src="/static/js/theme.js"></script>
+<script src="/static/js/dialogs.js" defer></script>
 <link rel="stylesheet" href="/static/css/main.css">
 <style data-voting-theme-bridge>
   :root {
@@ -1290,7 +1291,7 @@ async function generateKeys() {
     document.getElementById('keysCard').style.display = '';
     document.getElementById('keysCard').scrollIntoView({ behavior:'smooth' });
   } catch(e) {
-    alert('Fehler beim Generieren: ' + e.message);
+    await window.botAlert(e.message, {title: 'Schlüsselpaar konnte nicht erstellt werden', danger: true});
   }
   btn.disabled = false;
   btnText.textContent = '🔄 Neues Schlüsselpaar generieren';
@@ -1595,7 +1596,9 @@ async function _doStart(vid, endsAt) {
 }
 
 async function stopVoting(vid) {
-  if (!confirm('Abstimmung wirklich beenden?')) return;
+  if (!await window.botConfirm('Möchtest du diese Abstimmung wirklich beenden?', {
+    title: 'Abstimmung beenden', confirmText: 'Beenden', danger: true,
+  })) return;
   const r = await fetch(`/api/voting/manage/${vid}/stop`, { method:'POST' });
   const d = await r.json();
   if (d.ok) { toast('Abstimmung beendet'); await loadVotings(); }
@@ -1603,7 +1606,9 @@ async function stopVoting(vid) {
 }
 
 async function deleteVoting(vid, title) {
-  if (!confirm(`"${title}" und alle Antworten wirklich löschen?\nDas kann nicht rückgängig gemacht werden!`)) return;
+  if (!await window.botConfirm(`„${title}“ und alle Antworten wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.`, {
+    title: 'Abstimmung löschen', confirmText: 'Unwiderruflich löschen', danger: true,
+  })) return;
   const r = await fetch(`/api/voting/manage/${vid}/delete`, { method:'DELETE' });
   const d = await r.json();
   if (d.ok) { toast('Gelöscht'); await loadVotings(); }
@@ -2235,7 +2240,9 @@ async function loadFile(filename) {
 }
 
 async function deleteFile(filename) {
-  if (!confirm(`"${filename}" wirklich löschen?`)) return;
+  if (!await window.botConfirm(`Möchtest du „${filename}“ wirklich löschen?`, {
+    title: 'Datei löschen', confirmText: 'Datei löschen', danger: true,
+  })) return;
   const r = await fetch(`/api/voting/files/${encodeURIComponent(filename)}`, { method: 'DELETE' });
   const d = await r.json();
   if (!r.ok) { toast('Fehler: ' + (d.error||'?'), 'err'); return; }
@@ -3386,7 +3393,7 @@ async function submitVote() {
 
   if (missing.length) {
     const msgs = missing.map(m => typeof m === 'number' ? `Frage ${m}` : m);
-    alert(`Bitte beantworte / korrigiere:\n${msgs.join('\n')}`);
+    await window.botAlert(`Bitte beantworte oder korrigiere:\n${msgs.join('\n')}`, {title: 'Bitte Eingaben prüfen'});
     return;
   }
 
@@ -3399,7 +3406,7 @@ async function submitVote() {
   const payload = {};
   if (PUBLIC_KEY) {
     try { payload.encrypted_data = await encryptData(JSON.stringify(answerObj), PUBLIC_KEY); }
-    catch(e) { alert('Verschlüsselung fehlgeschlagen: ' + e.message); btn.disabled = false; btn.textContent = 'Abstimmung abschicken →'; return; }
+    catch(e) { await window.botAlert(e.message, {title: 'Verschlüsselung fehlgeschlagen', danger: true}); btn.disabled = false; btn.textContent = 'Abstimmung abschicken →'; return; }
   } else {
     payload.answers = answerObj;
   }
@@ -3413,13 +3420,13 @@ async function submitVote() {
     const d = await r.json();
     if (!r.ok) {
       if (r.status === 401) { window.location.href = `/vote/${VOTING_ID}/login`; return; }
-      alert(d.error || 'Fehler beim Abschicken');
+      await window.botAlert(d.error || 'Fehler beim Abschicken', {title: 'Abstimmung nicht gesendet', danger: true});
       btn.disabled = false; btn.textContent = 'Abstimmung abschicken →';
       return;
     }
     document.getElementById('successOverlay').classList.add('show');
   } catch(e) {
-    alert('Netzwerkfehler: ' + e.message);
+    await window.botAlert(e.message, {title: 'Netzwerkfehler', danger: true});
     btn.disabled = false; btn.textContent = 'Abstimmung abschicken →';
   }
 }
@@ -3863,9 +3870,9 @@ async function importPrivateKey(pem) {
 
 async function startDecrypt() {
   const pem = document.getElementById('privateKeyInput').value.trim();
-  if (!pem) { alert('Bitte privaten Schlüssel eingeben'); return; }
+  if (!pem) { await window.botAlert('Bitte gib zuerst den privaten Schlüssel ein.', {title: 'Schlüssel fehlt'}); return; }
   const btn = document.getElementById('decryptBtn'); btn.disabled = true; btn.textContent = 'Entschlüsselt...';
-  let privateKey; try { privateKey = await importPrivateKey(pem); } catch(e) { alert(e.message); btn.disabled = false; btn.textContent = '🔓 Entschlüsseln'; return; }
+  let privateKey; try { privateKey = await importPrivateKey(pem); } catch(e) { await window.botAlert(e.message, {title: 'Schlüssel ungültig', danger: true}); btn.disabled = false; btn.textContent = '🔓 Entschlüsseln'; return; }
   const enc = RESPONSES.filter(r => r.is_encrypted); const prog = document.getElementById('progressText');
   decryptedAll = []; let failed = 0;
   for (let i = 0; i < enc.length; i++) {
@@ -3934,7 +3941,7 @@ function renderResults() {
 }
 
 async function publishResults() {
-  if (!IS_MBL || !decryptedAll.length) { alert('Zuerst entschlüsseln!'); return; }
+  if (!IS_MBL || !decryptedAll.length) { await window.botAlert('Entschlüssele zuerst die Antworten.', {title: 'Noch keine Ergebnisse'}); return; }
   const btn = document.getElementById('publishBtn'); btn.disabled = true; btn.textContent = 'Veröffentliche...';
   try {
     const res = await fetch(`/api/vote/${VOTING_ID}/publish-results`, {
@@ -3946,8 +3953,8 @@ async function publishResults() {
       const box = document.getElementById('pubBox'), link = document.getElementById('pubLink');
       box.classList.add('show'); link.href = data.url; link.textContent = data.url;
       btn.textContent = '✅ Veröffentlicht';
-    } else { alert('Fehler: ' + (data.error||'?')); btn.disabled = false; btn.textContent = '🌐 Veröffentlichen'; }
-  } catch(e) { alert('Netzwerkfehler: ' + e.message); btn.disabled = false; btn.textContent = '🌐 Veröffentlichen'; }
+    } else { await window.botAlert(data.error || 'Ergebnisse konnten nicht veröffentlicht werden.', {title: 'Veröffentlichung fehlgeschlagen', danger: true}); btn.disabled = false; btn.textContent = '🌐 Veröffentlichen'; }
+  } catch(e) { await window.botAlert(e.message, {title: 'Netzwerkfehler', danger: true}); btn.disabled = false; btn.textContent = '🌐 Veröffentlichen'; }
 }
 
 function downloadJSON() { const blob = new Blob([JSON.stringify(decryptedAll, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='abstimmung_ergebnisse.json'; a.click(); }

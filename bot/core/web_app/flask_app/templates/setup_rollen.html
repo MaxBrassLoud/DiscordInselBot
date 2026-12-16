@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Rollenvergabe Setup – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .setup-body { max-width: 900px; margin: 0 auto; padding: 24px 22px; }
@@ -165,7 +166,9 @@ async function saveModule() {
 }
 
 async function deleteModule(id) {
-  if (!confirm('Modul wirklich löschen?')) return;
+  if (!await window.botConfirm('Möchtest du dieses Rollenmodul wirklich löschen?', {
+    title: 'Rollenmodul löschen', confirmText: 'Modul löschen', danger: true,
+  })) return;
   try {
     const r = await fetch(`/api/setup/rollen/${SERVER_ID}/${id}`, { method:'DELETE' });
     if (r.ok) { toast('Modul gelöscht', 'ok'); await loadModules(); }

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Voice Channel Creator Setup – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .setup-body { max-width: 900px; margin: 0 auto; padding: 24px 22px; }
@@ -464,7 +465,9 @@ async function saveConfig() {
 
 // ── Delete Config ──────────────────────────────────────────────────────────
 async function deleteConfig() {
-  if (!confirm('Voice Creator wirklich deaktivieren?\n\nDer Erstell-Kanal und alle aktiven Voice-Kanäle werden gelöscht.')) return;
+  if (!await window.botConfirm('Der Erstell-Kanal und alle aktiven Voice-Kanäle werden gelöscht.', {
+    title: 'Voice Creator deaktivieren', confirmText: 'Deaktivieren', danger: true,
+  })) return;
   try {
     const r = await fetch(`/api/setup/voice/${SERVER_ID}`, { method: 'DELETE' });
     const d = await r.json();

@@ -42,11 +42,13 @@ import io
 import os
 from datetime import datetime, timedelta, timezone
 from html import escape
+from urllib.parse import urlsplit
 
 import discord
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
+from bot.utils.transcript_html import transcript_document, transcript_fact
 
 logger = get_logger("applications.manager")
 
@@ -341,94 +343,76 @@ async def check_rejection_cooldown(
 # ══════════════════════════════════════════════════════════════════════════════
 
 def build_app_log_html(app: dict, messages: list[dict], actor_name: str) -> bytes:
-    app_id     = app.get("app_id", "?")
-    mc_name    = escape(str(app.get("minecraft_name", "?")))
-    creator    = escape(str(app.get("creator_name", "?")))
-    status     = app.get("status", "open")
-    created_at = str(app.get("created_at", ""))[:19].replace("T", " ")
-    reason     = escape(str(app.get("rejection_reason") or ""))
-    status_label = {"open": "⏳ Offen", "accepted": "✅ Angenommen", "rejected": "❌ Abgelehnt"}.get(status, status)
-    status_color = {"open": "#38bdf8", "accepted": "#4ade80", "rejected": "#f87171"}.get(status, "#94a3b8")
+    app_id = app.get("app_id", "?")
+    mc_name = str(app.get("minecraft_name") or "Nicht angegeben")
+    creator = str(app.get("creator_name") or "Unbekannt")
+    raw_status = str(app.get("status") or "open")
+    status_label, tone = {
+        "open": ("In Bearbeitung", ""),
+        "accepted": ("Angenommen", "accepted"),
+        "rejected": ("Abgelehnt", "rejected"),
+        "closed": ("Geschlossen", "closed"),
+    }.get(raw_status, (raw_status.capitalize(), ""))
+    created_at = str(app.get("created_at") or "Nicht angegeben")[:19].replace("T", " ")
 
-    rows = ""
+    fact_items = [
+        transcript_fact("Bewerbung", f"#{app_id}"),
+        transcript_fact("Minecraft-Name", mc_name),
+        transcript_fact("Discord", creator),
+        transcript_fact("Eingereicht am", created_at),
+        transcript_fact("Bearbeitet von", actor_name),
+    ]
+    if app.get("closed_at"):
+        fact_items.append(transcript_fact(
+            "Entschieden am", str(app["closed_at"])[:19].replace("T", " "),
+        ))
+    facts = "".join(fact_items)
+    sections = [f'<section class="facts">{facts}</section>']
+    reason = str(app.get("rejection_reason") or "").strip()
+    if reason:
+        sections.append(
+            '<section class="section"><div class="section-head"><span class="section-icon">⚑</span>'
+            '<h2>Ablehnungsgrund</h2></div>'
+            f'<div class="notice rejected">{escape(reason)}</div></section>'
+        )
+
+    message_cards = []
     for msg in messages:
         if msg.get("is_deleted"):
-            continue  # Gelöschte Nachrichten im HTML-Log weglassen
-        user    = escape(str(msg.get("user", "?")))
-        content = escape(str(msg.get("content", "")))
-        ts      = str(msg.get("timestamp", ""))[:19].replace("T", " ")
-        initials = user[:2].upper()
-        rows += f"""
-        <div style="display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #1e293b">
-          <div style="flex-shrink:0;width:36px;height:36px;border-radius:50%;
-            background:linear-gradient(135deg,#38bdf8,#818cf8);
-            display:flex;align-items:center;justify-content:center;
-            font-weight:700;font-size:.8rem;color:#0f172a">{initials}</div>
-          <div style="flex:1">
-            <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px">
-              <span style="font-weight:600;color:#e2e8f0">{user}</span>
-              <span style="font-size:.75rem;color:#475569">{ts}</span>
-            </div>
-            <div style="color:#cbd5e1;white-space:pre-wrap;word-break:break-word">{content}</div>
-          </div>
-        </div>"""
-
-    if not rows:
-        rows = '<p style="color:#475569;text-align:center;padding:24px 0">Keine Nachrichten aufgezeichnet.</p>'
-
-    rejection_section = ""
-    if reason:
-        rejection_section = f"""
-        <div style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);
-          border-radius:10px;padding:14px;margin-bottom:20px">
-          <div style="font-size:.78rem;color:#f87171;margin-bottom:6px">❌ Ablehnungsgrund</div>
-          <div style="color:#fca5a5;white-space:pre-wrap">{reason}</div>
-        </div>"""
-
-    return f"""<!doctype html>
-<html lang="de">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bewerbung #{app_id} – Log</title>
-<style>
-  *,*::before,*::after{{box-sizing:border-box}}
-  body{{margin:0;font-family:'Segoe UI',Roboto,sans-serif;background:#0f172a;color:#f1f5f9;min-height:100vh;padding:24px}}
-  .card{{background:#1e293b;border:1px solid #334155;border-radius:16px;padding:24px;max-width:800px;margin:0 auto}}
-</style>
-</head>
-<body><div class="card">
-  <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px;padding-bottom:20px;border-bottom:1px solid #334155">
-    <div style="font-size:2.2rem">⛏️</div>
-    <div>
-      <h1 style="margin:0;font-size:1.4rem;color:#e2e8f0">Bewerbung #{app_id} – {mc_name}</h1>
-      <div style="margin-top:6px">
-        <span style="background:{status_color}22;color:{status_color};border:1px solid {status_color}44;
-          padding:2px 10px;border-radius:20px;font-size:.78rem;font-weight:600">{status_label}</span>
-      </div>
-    </div>
-  </div>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px">
-    <div style="background:#0f172a;border-radius:10px;padding:12px">
-      <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">⛏️ Minecraft Name</div>
-      <div style="font-weight:600">{mc_name}</div>
-    </div>
-    <div style="background:#0f172a;border-radius:10px;padding:12px">
-      <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">👤 Discord</div>
-      <div style="font-weight:600">{creator}</div>
-    </div>
-    <div style="background:#0f172a;border-radius:10px;padding:12px">
-      <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">🕐 Eingereicht</div>
-      <div style="font-weight:600">{created_at}</div>
-    </div>
-    <div style="background:#0f172a;border-radius:10px;padding:12px">
-      <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">👮 Bearbeitet von</div>
-      <div style="font-weight:600">{escape(actor_name)}</div>
-    </div>
-  </div>
-  {rejection_section}
-  <h2 style="font-size:1rem;color:#94a3b8;margin:0 0 4px">💬 Gespräch</h2>
-  <div>{rows}</div>
-  <div style="text-align:center;color:#334155;font-size:.75rem;margin-top:20px">Automatisch generiert</div>
-</div></body></html>""".encode("utf-8")
+            continue  # Gelöschte Nachrichten bleiben wie bisher aus dem Bewerbungslog ausgeschlossen.
+        name = str(msg.get("user") or "Unbekannt")
+        content = str(msg.get("content") or msg.get("message") or "").strip()
+        timestamp = str(msg.get("timestamp") or "")[:19].replace("T", " ") or "Zeit unbekannt"
+        initials = escape("".join(part[:1] for part in name.split()[:2]).upper() or "?")
+        attachments = []
+        for raw_url in msg.get("attachments") or []:
+            url = str(raw_url)
+            parsed = urlsplit(url)
+            if parsed.scheme not in {"http", "https"}:
+                continue
+            filename = parsed.path.rsplit("/", 1)[-1] or "Anhang öffnen"
+            attachments.append(
+                f'<a class="attachment" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'📎 {escape(filename)}</a>'
+            )
+        content_html = escape(content) if content else '<span class="time">Keine Textnachricht</span>'
+        attachments_html = f'<div class="attachments">{"".join(attachments)}</div>' if attachments else ""
+        message_cards.append(
+            f'<article class="message"><div class="avatar">{initials}</div><div class="message-main">'
+            f'<div class="message-meta"><strong class="author">{escape(name)}</strong><time class="time">{escape(timestamp)}</time></div>'
+            f'<div class="message-text">{content_html}</div>{attachments_html}</div></article>'
+        )
+    conversation = "".join(message_cards) or '<div class="empty">Für diese Bewerbung ist kein Nachrichtenverlauf gespeichert.</div>'
+    sections.append(
+        f'<section class="section"><div class="section-head"><span class="section-icon">💬</span>'
+        f'<h2>Gesprächsverlauf</h2></div><p class="section-caption">{len(message_cards)} Nachrichten im Verlauf</p>'
+        f'<div class="conversation">{conversation}</div></section>'
+    )
+    return transcript_document(
+        title=f"Bewerbung #{app_id}", subtitle=f"{mc_name} · Bewerbungsprotokoll",
+        icon="⛏️", status=status_label, tone=tone, content="".join(sections),
+        document_title=f"Bewerbung #{app_id} – Gesprächsprotokoll",
+    )
 
 
 async def save_application_transcript(channel, app: dict, actor_name: str) -> bytes:
@@ -654,7 +638,10 @@ class ApplicationManager:
         if applicant:
             try:
                 messages   = load_app_messages(server_id, app_id)
-                html_bytes = build_app_log_html(app, messages, acceptor.display_name)
+                html_bytes = build_app_log_html({
+                    **app, "status": "accepted", "closed_at": now,
+                    "closed_by": str(acceptor.id),
+                }, messages, acceptor.display_name)
                 log_file   = discord.File(io.BytesIO(html_bytes), filename=f"bewerbung-{app_id}-log.html")
                 embed = discord.Embed(
                     title="🎉 Deine Bewerbung wurde angenommen!",
@@ -689,7 +676,10 @@ class ApplicationManager:
         web_url   = app_web_url(server_id, app_id)
 
         html_bytes = await save_application_transcript(
-            channel, {**app, "status": "rejected", "rejection_reason": reason}, rejector.display_name
+            channel, {
+                **app, "status": "rejected", "rejection_reason": reason,
+                "closed_at": now, "closed_by": str(rejector.id),
+            }, rejector.display_name
         )
         update_application(server_id, app_id, {
             "status":           "rejected",
@@ -766,8 +756,14 @@ class ApplicationManager:
         closer:   discord.Member,
     ):
         """Sichert das Transkript vor dem Löschen des Bewerbungskanals."""
-        await save_application_transcript(channel, app, closer.display_name)
         now = datetime.now(timezone.utc).isoformat()
+        transcript_app = {
+            **app,
+            "status": "closed" if app.get("status") == "open" else app.get("status"),
+            "closed_at": app.get("closed_at") or now,
+            "closed_by": str(closer.id),
+        }
+        await save_application_transcript(channel, transcript_app, closer.display_name)
         fields = {"channel_closed_at": now, "channel_closed_by": str(closer.id)}
         if not app.get("close_notice_attempted_at"):
             fields["close_notice_attempted_at"] = now

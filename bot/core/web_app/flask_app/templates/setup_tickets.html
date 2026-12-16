@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ticket-System Setup – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     .setup-body   { max-width: 1100px; margin: 0 auto; padding: 24px 22px; }
@@ -361,7 +362,9 @@ function renderModules() {
 }
 
 async function deleteModule(modId) {
-  if (!confirm('Modul wirklich löschen?')) return;
+  if (!await window.botConfirm('Möchtest du dieses Ticketmodul wirklich löschen?', {
+    title: 'Ticketmodul löschen', confirmText: 'Modul löschen', danger: true,
+  })) return;
   try {
     const r = await fetch(`/api/setup/tickets/${SERVER_ID}/modules/${modId}`, { method: 'DELETE' });
     if (r.ok) { _modules = _modules.filter(m => m.id !== modId); renderModules(); toast('Modul gelöscht', 'ok'); }

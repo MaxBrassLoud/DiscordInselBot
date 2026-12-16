@@ -80,7 +80,9 @@
     }
   }
   release.addEventListener('click', async () => {
-    if (!loaded || !confirm(`Wrapped ${loaded.year} für alle Mitglieder dieses Servers freigeben?`)) return;
+    if (!loaded || !await window.botConfirm(`Wrapped ${loaded.year} für alle Mitglieder dieses Servers freigeben?`, {
+      title: 'Wrapped freigeben', confirmText: 'Jetzt freigeben', danger: true,
+    })) return;
     const current = loaded;
     release.disabled = true;
     try {

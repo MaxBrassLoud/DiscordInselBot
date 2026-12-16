@@ -521,6 +521,7 @@ _DASHBOARD_HTML = r"""<!DOCTYPE html>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TicketTool Import – Insel Bot</title>
   <script src="/static/js/theme.js"></script>
+  <script src="/static/js/dialogs.js" defer></script>
   <link rel="stylesheet" href="/static/css/main.css">
   <style>
     /* ── Layout ───────────────────────────── */
@@ -874,9 +875,9 @@ dz.addEventListener('drop',      e  => {
   onFiles(e.dataTransfer.files);
 });
 
-function onFiles(fl) {
+async function onFiles(fl) {
   const html = Array.from(fl).filter(f => f.name.toLowerCase().endsWith('.html'));
-  if (!html.length) { alert('Nur .html Dateien werden akzeptiert.'); return; }
+  if (!html.length) { await window.botAlert('Es werden nur HTML-Dateien akzeptiert.', {title: 'Dateityp nicht unterstützt'}); return; }
   const existing = new Set(_files.map(f => f.name));
   html.forEach(f => { if (!existing.has(f.name)) { _files.push(f); existing.add(f.name); } });
   renderFiles(); checkBtn();
@@ -991,7 +992,7 @@ async function doUpload() {
   const sid  = q('selServer').value;
   const mod  = q('selModule').value;
   if (!_files.length || !sid) return;
-  if (_type === 'ticket' && !mod) { alert('Bitte ein Modul auswählen.'); return; }
+  if (_type === 'ticket' && !mod) { await window.botAlert('Bitte wähle zuerst ein Ticketmodul aus.', {title: 'Modul fehlt'}); return; }
 
   q('uploadBtn').disabled = true;
   showJob('Dateien werden hochgeladen...');
@@ -1170,7 +1171,9 @@ async function loadStatus() {
 }
 
 async function folderImport(sid) {
-  if (!confirm('Ordner-Import für Server ' + sid + ' starten?')) return;
+  if (!await window.botConfirm('Soll der Ordner-Import für diesen Server gestartet werden?', {
+    title: 'Ordner-Import starten', confirmText: 'Import starten',
+  })) return;
   const btn = q('fb-' + sid);
   if (btn) { btn.disabled = true; btn.textContent = 'Startet...'; }
 
@@ -1181,7 +1184,7 @@ async function folderImport(sid) {
   });
   const d = await r.json();
 
-  if (!r.ok) { alert('Fehler: ' + (d.error||'?')); if(btn){btn.disabled=false;btn.textContent='📁 Ordner-Import starten';} return; }
+  if (!r.ok) { await window.botAlert(d.error || 'Der Import konnte nicht gestartet werden.', {title: 'Import fehlgeschlagen', danger: true}); if(btn){btn.disabled=false;btn.textContent='📁 Ordner-Import starten';} return; }
 
   _jobId = d.job_id;
   showJob('Ordner-Import gestartet...');

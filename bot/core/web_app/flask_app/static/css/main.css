@@ -1725,6 +1725,17 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 .application-action-body label { color: var(--muted-text); font-size: .78rem; font-weight: 650; }
 .application-action-body textarea { width: 100%; min-height: 76px; resize: vertical; padding: 10px 12px; color: var(--text); font: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
 .ticket-action-feedback { min-height: 1em; margin: 0; color: var(--muted-text); font-size: .78rem; overflow-wrap: anywhere; }
+.bot-dialog { width: min(440px, calc(100vw - 28px)); max-width: none; padding: 0; overflow: visible; color: var(--text); border: 1px solid var(--border2); border-radius: 22px; background: transparent; box-shadow: var(--shadow-xl); }
+.bot-dialog::backdrop { background: rgba(4, 17, 11, .62); backdrop-filter: blur(5px); }
+.bot-dialog-card { position: relative; display: grid; justify-items: start; gap: 10px; padding: clamp(22px, 6vw, 30px); border: 1px solid color-mix(in srgb, var(--green) 18%, var(--border)); border-radius: inherit; background: var(--bg-card); }
+.bot-dialog-mark { display: grid; place-items: center; width: 42px; height: 42px; border: 1px solid color-mix(in srgb, var(--green) 24%, var(--border)); border-radius: 14px; color: var(--green); background: var(--green-glow); font-size: 1.15rem; font-weight: 800; }
+.bot-dialog:has(.button-danger) .bot-dialog-mark { color: var(--red); border-color: var(--red-border); background: var(--red-bg); }
+.bot-dialog-eyebrow { margin: 3px 0 -7px; color: var(--green); font-size: .64rem; font-weight: 800; letter-spacing: .14em; }
+.bot-dialog-card h2 { margin: 0; font-size: 1.2rem; letter-spacing: -.025em; }
+.bot-dialog-message { margin: 0; color: var(--text2); font-size: .9rem; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.bot-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; width: 100%; margin-top: 12px; }
+.bot-dialog :focus-visible { outline: 3px solid color-mix(in srgb, var(--green) 55%, transparent); outline-offset: 3px; }
+@media (max-width: 420px) { .bot-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; } .bot-dialog-actions .button { width: 100%; white-space: normal; } }
 
 /* 12-column Swiss grid with bento spans in a 1.618 : 1 primary split. */
 .overview-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(12px, 1.5vw, 20px); }

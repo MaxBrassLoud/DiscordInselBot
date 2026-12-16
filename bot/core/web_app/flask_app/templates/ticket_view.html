@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Ticket #{{ ticket_id }} – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/dialogs.js') }}" defer></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <style>
     /* ── Participants Panel ─────────────────────────────────────────── */
@@ -421,7 +422,9 @@ function renderTicketActions(ticket) {
 }
 
 async function closeTicketFromDashboard() {
-  if (!window.confirm('Möchtest du dieses Ticket wirklich schließen?')) return;
+  if (!await window.botConfirm('Möchtest du dieses Ticket wirklich schließen?', {
+    title: 'Ticket schließen', confirmText: 'Ticket schließen', danger: true,
+  })) return;
   const button = document.getElementById('closeTicketButton');
   const feedback = document.getElementById('ticketActionFeedback');
   button.disabled = true;

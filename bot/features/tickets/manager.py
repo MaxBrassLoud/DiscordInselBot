@@ -12,12 +12,14 @@ import os
 import logging
 from datetime import datetime, timezone
 from html import escape
+from urllib.parse import urlsplit
 
 import discord
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 from .storage import save_ticket, update_ticket, append_message, load_messages
+from bot.utils.transcript_html import transcript_document, transcript_fact
 
 logger = get_logger("tickets.manager")
 
@@ -31,101 +33,71 @@ def ticket_web_url(server_id: str, ticket_id: int) -> str:
 # ── HTML log builder (in-memory, no file write) ───────────────────────────────
 
 def _build_log_html(ticket: dict, messages: list[dict], closer: discord.Member) -> bytes:
-    ticket_id   = ticket.get("ticket_id", "?")
-    module      = escape(str(ticket.get("module", "?")))
-    creator     = escape(str(ticket.get("creator_name", "Unbekannt")))
-    description = escape(str(ticket.get("description", "")))
-    created_at  = (ticket.get("created_at", "")[:19] or "?").replace("T", " ")
-    closed_by   = escape(closer.display_name)
+    ticket_id = ticket.get("ticket_id", "?")
+    module = str(ticket.get("module") or "Nicht zugeordnet")
+    creator = str(ticket.get("creator_name") or "Unbekannt")
+    created_at = str(ticket.get("created_at") or "Nicht angegeben")[:19].replace("T", " ")
+    closed_at = str(ticket.get("closed_at") or datetime.now(timezone.utc).isoformat())[:19].replace("T", " ")
 
-    rows = ""
+    facts = "".join((
+        transcript_fact("Ticket-ID", f"#{ticket_id}"),
+        transcript_fact("Erstellt von", creator),
+        transcript_fact("Ticketmodul", module),
+        transcript_fact("Erstellt am", created_at),
+        transcript_fact("Geschlossen von", closer.display_name),
+        transcript_fact("Geschlossen am", closed_at),
+    ))
+    sections = [f'<section class="facts">{facts}</section>']
+    description = str(ticket.get("description") or "").strip()
+    if description:
+        sections.append(
+            '<section class="section"><div class="section-head"><span class="section-icon">📝</span>'
+            '<h2>Ursprüngliche Beschreibung</h2></div>'
+            f'<p class="description">{escape(description)}</p></section>'
+        )
+
+    message_cards = []
     for msg in messages:
-        user    = escape(str(msg.get("user", "?")))
-        content = escape(str(msg.get("content") or msg.get("message", "")))
-        ts      = str(msg.get("timestamp", ""))[:19].replace("T", " ")
-        initials = user[:2].upper()
-        attachments_html = ""
-        for url in msg.get("attachments", []):
-            safe_url = escape(url)
-            attachments_html += (
-                f'<div style="margin-top:6px">'
-                f'<a href="{safe_url}" style="color:#38bdf8;font-size:.82rem">'
-                f'📎 {escape(url.split("/")[-1].split("?")[0])}</a></div>'
+        name = str(msg.get("user") or "Unbekannt")
+        content = str(msg.get("content") or msg.get("message") or "").strip()
+        timestamp = str(msg.get("timestamp") or "")[:19].replace("T", " ") or "Zeit unbekannt"
+        initials = escape("".join(part[:1] for part in name.split()[:2]).upper() or "?")
+        tags = []
+        if msg.get("is_deleted"):
+            tags.append('<span class="message-tag deleted">Nachricht gelöscht</span>')
+        edits = len(msg.get("edit_history") or [])
+        if edits:
+            tags.append(f'<span class="message-tag">{edits}× bearbeitet</span>')
+        attachments = []
+        for raw_url in msg.get("attachments") or []:
+            url = str(raw_url)
+            parsed = urlsplit(url)
+            if parsed.scheme not in {"http", "https"}:
+                continue
+            filename = parsed.path.rsplit("/", 1)[-1] or "Anhang öffnen"
+            attachments.append(
+                f'<a class="attachment" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                f'📎 {escape(filename)}</a>'
             )
-        rows += f"""
-        <div style="display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #1e293b">
-          <div style="flex-shrink:0;width:36px;height:36px;border-radius:50%;
-            background:linear-gradient(135deg,#38bdf8,#818cf8);
-            display:flex;align-items:center;justify-content:center;
-            font-weight:700;font-size:.8rem;color:#0f172a">{initials}</div>
-          <div style="flex:1;min-width:0">
-            <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:4px">
-              <span style="font-weight:600;color:#e2e8f0">{user}</span>
-              <span style="font-size:.75rem;color:#475569">{ts}</span>
-            </div>
-            <div style="color:#cbd5e1;line-height:1.5;white-space:pre-wrap;word-break:break-word">{content}</div>
-            {attachments_html}
-          </div>
-        </div>"""
-
-    if not rows:
-        rows = '<p style="color:#475569;text-align:center;padding:24px 0">Keine Nachrichten aufgezeichnet.</p>'
-
-    html = f"""<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Ticket #{ticket_id} – Log</title>
-  <style>
-    *,*::before,*::after{{box-sizing:border-box}}
-    body{{margin:0;font-family:'Segoe UI',Roboto,sans-serif;
-      background:#0f172a;color:#f1f5f9;min-height:100vh;padding:24px}}
-    .card{{background:#1e293b;border:1px solid #334155;border-radius:16px;
-      padding:24px;max-width:800px;margin:0 auto}}
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px;
-      padding-bottom:20px;border-bottom:1px solid #334155">
-      <div style="font-size:2.2rem">🎫</div>
-      <div>
-        <h1 style="margin:0;font-size:1.4rem;color:#e2e8f0">Ticket #{ticket_id} – Gesprächs-Log</h1>
-        <div style="color:#64748b;font-size:.85rem;margin-top:4px">Modul: {module}</div>
-      </div>
-    </div>
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:20px">
-      <div style="background:#0f172a;border-radius:10px;padding:12px">
-        <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">👤 Ersteller</div>
-        <div style="font-weight:600">{creator}</div>
-      </div>
-      <div style="background:#0f172a;border-radius:10px;padding:12px">
-        <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">🕐 Erstellt am</div>
-        <div style="font-weight:600">{created_at}</div>
-      </div>
-      <div style="background:#0f172a;border-radius:10px;padding:12px">
-        <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">🔒 Geschlossen von</div>
-        <div style="font-weight:600">{closed_by}</div>
-      </div>
-      <div style="background:#0f172a;border-radius:10px;padding:12px">
-        <div style="font-size:.75rem;color:#64748b;margin-bottom:4px">💬 Nachrichten</div>
-        <div style="font-weight:600">{len(messages)}</div>
-      </div>
-    </div>
-    <div style="background:#0f172a;border-radius:10px;padding:14px;margin-bottom:20px">
-      <div style="font-size:.78rem;color:#64748b;margin-bottom:6px">📝 Ursprüngliche Beschreibung</div>
-      <div style="color:#cbd5e1;white-space:pre-wrap">{description}</div>
-    </div>
-    <h2 style="font-size:1rem;color:#94a3b8;margin:0 0 4px">💬 Nachrichten</h2>
-    <div>{rows}</div>
-    <div style="text-align:center;color:#334155;font-size:.75rem;margin-top:20px">
-      Automatisch generiert beim Schließen des Tickets
-    </div>
-  </div>
-</body>
-</html>"""
-    return html.encode("utf-8")
+        content_html = escape(content) if content else '<span class="time">Keine Textnachricht</span>'
+        attachments_html = f'<div class="attachments">{"".join(attachments)}</div>' if attachments else ""
+        message_cards.append(
+            f'<article class="message"><div class="avatar">{initials}</div><div class="message-main">'
+            f'<div class="message-meta"><strong class="author">{escape(name)}</strong><time class="time">{escape(timestamp)}</time></div>'
+            f'<div class="message-text">{content_html}</div>{"".join(tags)}{attachments_html}'
+            '</div></article>'
+        )
+    conversation = "".join(message_cards) or '<div class="empty">Für dieses Ticket ist kein Nachrichtenverlauf gespeichert.</div>'
+    sections.append(
+        f'<section class="section"><div class="section-head"><span class="section-icon">💬</span>'
+        f'<h2>Nachrichtenverlauf</h2></div><p class="section-caption">{len(messages)} Nachrichten im Vorgang</p>'
+        f'<div class="conversation">{conversation}</div></section>'
+    )
+    return transcript_document(
+        title=f"Ticket #{ticket_id}", subtitle=f"{module} · Gesprächsprotokoll",
+        icon="🎫", status="Geschlossen", tone="closed", content="".join(sections),
+        document_title=f"Ticket #{ticket_id} – Gesprächsprotokoll",
+    )
 
 
 # ── TicketManager ─────────────────────────────────────────────────────────────
@@ -313,6 +285,7 @@ class TicketManager:
             "closed_at": now,
             "closed_by": str(closer.id),
         })
+        ticket.update({"status": "closed", "closed_at": now, "closed_by": str(closer.id)})
 
         # ── DM an Ticket-Ersteller ────────────────────────────────────────────
         creator_id = ticket.get("creator_id")
