@@ -2,8 +2,10 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 import asyncio
+import io
 import re
 import random
+import zipfile
 
 from bot.core.settings import get_settings, upsert_settings
 from bot.utils.permissions import has_admin_rights
@@ -132,6 +134,102 @@ class MediaCog(commands.Cog):
     @media.command(name="bearbeiten", description="Bearbeite die Medien-Weiterleitung")
     async def media_bearbeiten(self, interaction: discord.Interaction):
         await self.setup_media.callback(self, interaction)
+
+    @media.command(name="exportieren", description="Lade alle Medien aus dem Medienkanal als ZIP herunter")
+    async def media_exportieren(self, interaction: discord.Interaction):
+        if not interaction.guild_id:
+            await interaction.response.send_message(
+                "❌ Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True
+            )
+            return
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
+            return
+
+        config = await get_settings(str(interaction.guild_id))
+        channel_id = (config or {}).get("image_channel_id")
+        if not channel_id:
+            await interaction.response.send_message(
+                "❌ Es ist noch kein Medienkanal eingerichtet.", ephemeral=True
+            )
+            return
+
+        channel = self.bot.get_channel(int(channel_id))
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(int(channel_id))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                channel = None
+        if not isinstance(channel, (discord.TextChannel, discord.Thread)):
+            await interaction.response.send_message(
+                "❌ Der konfigurierte Medienkanal ist nicht erreichbar.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        # Discord limits uploads according to the guild's current upload limit.
+        upload_limit = channel.guild.filesize_limit
+        archive_buffer = io.BytesIO()
+        attachment_count = 0
+        used_names: set[str] = set()
+        try:
+            with zipfile.ZipFile(
+                archive_buffer, mode="w", compression=zipfile.ZIP_DEFLATED,
+                compresslevel=1,
+            ) as archive:
+                async for message in channel.history(limit=None, oldest_first=True):
+                    for attachment in message.attachments:
+                        # Keep original names while avoiding duplicate ZIP entries.
+                        base_name = attachment.filename.replace("\\", "/").rsplit("/", 1)[-1] or "medium"
+                        archive_name = base_name
+                        if archive_name in used_names:
+                            archive_name = f"{message.id}_{attachment.id}_{base_name}"
+                        used_names.add(archive_name)
+                        content = await attachment.read()
+                        archive.writestr(archive_name, content)
+                        attachment_count += 1
+                        if archive_buffer.tell() > upload_limit:
+                            await interaction.followup.send(
+                                "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
+                                "Der Export wurde abgebrochen.", ephemeral=True
+                            )
+                            return
+
+            if archive_buffer.tell() > upload_limit:
+                await interaction.followup.send(
+                    "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
+                    "Der Export wurde abgebrochen.", ephemeral=True
+                )
+                return
+
+            if not attachment_count:
+                await interaction.followup.send(
+                    "ℹ️ Im Medienkanal wurden keine Dateianhänge gefunden.", ephemeral=True
+                )
+                return
+
+            archive_buffer.seek(0)
+            await interaction.followup.send(
+                content=f"✅ {attachment_count} Medien-Datei(en) aus {channel.mention} als ZIP:",
+                file=discord.File(archive_buffer, filename="medien_export.zip"),
+                ephemeral=True,
+            )
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden.",
+                ephemeral=True,
+            )
+        except discord.HTTPException as e:
+            logger.error(f"[media_exportieren] Discord-Fehler: {e}")
+            await interaction.followup.send(
+                "❌ Beim Laden oder Senden der Medien ist ein Discord-Fehler aufgetreten.",
+                ephemeral=True,
+            )
+        except Exception as e:
+            logger.error(f"[media_exportieren] Fehler: {e}")
+            await interaction.followup.send(
+                "❌ Der Medienexport ist fehlgeschlagen.", ephemeral=True
+            )
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
