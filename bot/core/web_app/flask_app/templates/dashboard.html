@@ -263,7 +263,7 @@
           <p>Aktuelle Entscheidungen, Minecraft-Namen und Details bleiben in einem fokussierten Arbeitsbereich.</p>
         {% else %}
           <h1>Moderation <span>nachvollziehbar halten.</span></h1>
-          <p>Filtere Audit-Einträge und prüfe relevante Kontextdaten ohne die Übersicht zu verlieren.</p>
+      <p>Verwarnungen, Timeouts und interne Notizen pro Person gesammelt mit vollständigem Verlauf.</p>
         {% endif %}
       </div>
       <a href="/dashboard/setup{% if server_id %}?server_id={{ server_id }}{% endif %}" class="button button-secondary">Server konfigurieren</a>
@@ -613,6 +613,52 @@ async function previewModeration(logId, row) {
   }
 }
 
+async function previewModerationPerson(targetId, targetName, row) {
+  const workspace = document.getElementById('splitWorkspace');
+  const detail = document.getElementById('splitDetail');
+  if (!workspace || !detail) return;
+  document.querySelectorAll('.data-table tr.is-selected').forEach(item => item.classList.remove('is-selected'));
+  if (row) row.classList.add('is-selected');
+  workspace.classList.add('show-detail');
+  detail.innerHTML = '<div class="split-loading"><span></span><span></span><span></span></div>';
+  try {
+    const url = `/api/moderation/person/${encodeURIComponent(targetId)}?server_id=${encodeURIComponent(SERVER_ID)}`;
+    const response = await fetch(url);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Moderationsverlauf konnte nicht geladen werden.');
+    const logs = data.logs || [];
+    const timeline = logs.map(entry => `<article class="mod-timeline-entry"><div class="mod-timeline-top"><span class="module-chip">${escHtml(entry.action || 'Aktion')}</span><time>${escHtml(formatLogDate(entry.created_at))}</time></div><strong>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</strong><p>${escHtml(entry.reason || 'Kein Grund hinterlegt.')}</p>${entry.duration_seconds ? `<small>Dauer: ${escHtml(entry.duration_seconds)} Sekunden</small>` : ''}</article>`).join('');
+    detail.innerHTML = `<div class="split-detail-header"><button type="button" class="split-back" onclick="closePreview()" aria-label="Zurück zur Liste">← Liste</button><span class="module-chip">${logs.length} Einträge</span></div>
+      <div class="split-detail-body"><p class="split-record-type">Personenakte · ${escHtml(targetId)}</p><h2>${escHtml(targetName || targetId)}</h2>
+      <form class="mod-note-form" onsubmit="submitModerationNote(event, '${escHtml(targetId)}', decodeURIComponent('${encodeURIComponent(targetName || targetId)}'))"><label for="moderationNote">Interne Notiz hinzufügen</label><textarea id="moderationNote" name="reason" maxlength="2000" required placeholder="Notiz zum Moderationsverlauf …"></textarea><button class="button button-primary" type="submit">Notiz speichern</button><p class="mod-note-feedback" id="moderationNoteFeedback" aria-live="polite"></p></form>
+      <div class="mod-timeline">${timeline || '<p class="split-no-description">Noch keine Einträge.</p>'}</div></div>`;
+  } catch (error) {
+    detail.innerHTML = `<div class="split-empty"><strong>Verlauf nicht verfügbar</strong><p>${escHtml(error.message)}</p><button class="split-back" type="button" onclick="closePreview()">Zurück zur Liste</button></div>`;
+  }
+}
+
+async function submitModerationNote(event, targetId, targetName) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const feedback = document.getElementById('moderationNoteFeedback');
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  feedback.textContent = 'Wird gespeichert …';
+  try {
+    const response = await fetch(`/api/moderation/person/${encodeURIComponent(targetId)}?server_id=${encodeURIComponent(SERVER_ID)}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({reason: form.elements.reason.value, target_name: targetName})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Notiz konnte nicht gespeichert werden.');
+    await loadContent();
+    await previewModerationPerson(targetId, targetName);
+  } catch (error) {
+    feedback.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
 // ── Ticket rendering ───────────────────────────────────────────────────────
 
 function renderTickets(tickets, modules, params, searchQuery) {
@@ -855,17 +901,29 @@ function renderModeration(logs, actions, params, searchQuery) {
     return;
   }
 
-  const rows = logs.map(entry => `<tr class="mod-log-row" onclick="previewModeration(${entry.id}, this)" tabindex="0" role="button"
-      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewModeration(${entry.id}, this)}">
-    <td><span class="module-chip">${escHtml(entry.action || 'unbekannt')}</span></td>
-    <td>${escHtml(entry.target_name || entry.target_id || 'Server')}</td>
-    <td>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</td>
-    <td title="${escHtml(entry.reason || '')}">${escHtml(entry.reason || '—')}</td>
-    <td><span class="mono">${formatLogDate(entry.created_at)}</span></td>
-    <td><span class="muted">Vorschau ›</span></td>
-  </tr>`).join('');
+  const people = new Map();
+  logs.forEach(entry => {
+    const id = String(entry.target_id || '');
+    if (!id) return;
+    if (!people.has(id)) people.set(id, {id, name: entry.target_name || id, latest: entry.created_at, logs: []});
+    const person = people.get(id);
+    person.logs.push(entry);
+    if (!person.name || person.name === id) person.name = entry.target_name || id;
+  });
+  const grouped = [...people.values()];
+  const rows = grouped.map(person => {
+    const warnings = person.logs.filter(entry => entry.action === 'warn').length;
+    const timeouts = person.logs.filter(entry => ['timeout', 'timeout_native'].includes(entry.action)).length;
+    const notes = person.logs.filter(entry => entry.action === 'note').length;
+    const badges = `<span class="module-chip">${warnings} Verwarnungen</span> <span class="module-chip">${timeouts} Timeouts</span> <span class="module-chip">${notes} Notizen</span>`;
+    return `<tr class="mod-log-row" onclick="previewModerationPerson('${escHtml(person.id)}', decodeURIComponent('${encodeURIComponent(person.name)}'), this)" tabindex="0" role="button"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewModerationPerson('${escHtml(person.id)}', decodeURIComponent('${encodeURIComponent(person.name)}'), this)}">
+    <td>${escHtml(person.name)}</td><td><span class="mono">${escHtml(person.id)}</span></td><td>${badges}</td>
+    <td><span class="mono">${formatLogDate(person.latest)}</span></td><td><span class="muted">Verlauf öffnen ›</span></td>
+  </tr>`;
+  }).join('');
   inject(renderSplitWorkspace(filterBar, `<div class="table-wrap"><table class="data-table">
-    <thead><tr><th>Aktion</th><th>Ziel</th><th>Ausgeführt von</th><th>Grund</th><th>Zeitpunkt</th><th></th></tr></thead>
+    <thead><tr><th>Person</th><th>Nutzer-ID</th><th>Verlauf</th><th>Letzter Eintrag</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table></div>`, 'moderation'));
 }
 

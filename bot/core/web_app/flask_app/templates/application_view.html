@@ -259,6 +259,16 @@
       </div>
       <div class="info-rows" id="infoRows"></div>
     </div>
+
+    <div class="detail-card" id="applicationActionCard" style="display:none;">
+      <div class="detail-card-header"><span class="detail-card-title">Bewerbung verwalten</span></div>
+      <div class="detail-card-body application-action-body">
+        <div class="application-action-buttons" id="applicationActionButtons"></div>
+        <label id="rejectionReasonLabel" for="rejectionReason" style="display:none;">Ablehnungsgrund</label>
+        <textarea id="rejectionReason" maxlength="1000" placeholder="Begründung für die Ablehnung …" style="display:none;"></textarea>
+        <p class="ticket-action-feedback" id="applicationActionFeedback" aria-live="polite"></p>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -332,6 +342,7 @@ function renderTopbar(app) {
     statusBadge(app.status) +
     (app.minecraft_name ? `<span class="module-chip">⛏ ${escHtml(app.minecraft_name)}</span>` : '') +
     (app.imported ? `<span class="badge-legacy" style="margin-left:4px;">📦 Legacy</span>` : '');
+  renderApplicationActions(app);
 
   // Legacy-Banner anzeigen
   if (app.imported) {
@@ -343,6 +354,56 @@ function renderTopbar(app) {
         hint.textContent = `· Quelle: ${app.import_source}`;
       }
     }
+  }
+}
+
+function renderApplicationActions(app) {
+  const card = document.getElementById('applicationActionCard');
+  const buttons = document.getElementById('applicationActionButtons');
+  if (!card || !buttons || !app.can_manage) return;
+  const status = String(app.status || 'open').toLowerCase();
+  const actions = [];
+  if (status === 'open' && app.has_channel) {
+    actions.push('<button class="button button-primary" type="button" onclick="runApplicationAction(\'accept\')">Annehmen</button>');
+    actions.push('<button class="button button-danger" type="button" onclick="runApplicationAction(\'reject\')">Ablehnen</button>');
+  }
+  if (status !== 'closed' && status !== 'rejected' && (app.has_channel || app.imported)) {
+    actions.push(`<button class="button button-secondary" type="button" onclick="runApplicationAction('close')">${app.has_channel ? 'Bewerbung schließen' : 'Eintrag schließen'}</button>`);
+  }
+  if (!actions.length) return;
+  card.style.display = '';
+  buttons.innerHTML = actions.join('');
+  if (status === 'open' && app.has_channel) {
+    document.getElementById('rejectionReasonLabel').style.display = '';
+    document.getElementById('rejectionReason').style.display = '';
+  }
+}
+
+async function runApplicationAction(action) {
+  const reasonField = document.getElementById('rejectionReason');
+  const reason = reasonField.value.trim();
+  if (action === 'reject' && !reason) {
+    document.getElementById('applicationActionFeedback').textContent = 'Bitte gib einen Ablehnungsgrund ein.';
+    reasonField.focus();
+    return;
+  }
+  const prompts = {accept: 'Möchtest du diese Bewerbung annehmen?', reject: 'Möchtest du diese Bewerbung mit dem angegebenen Grund ablehnen?', close: 'Möchtest du diese Bewerbung schließen?'};
+  if (!window.confirm(prompts[action])) return;
+  const buttons = document.querySelectorAll('#applicationActionButtons button');
+  buttons.forEach(button => button.disabled = true);
+  const feedback = document.getElementById('applicationActionFeedback');
+  feedback.textContent = 'Aktion wird ausgeführt …';
+  try {
+    const response = await fetch(`/api/applications/${APP_ID}/actions?server_id=${encodeURIComponent(SERVER_ID)}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action, reason})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Aktion konnte nicht ausgeführt werden.');
+    await load();
+  } catch (error) {
+    feedback.textContent = error.message;
+    buttons.forEach(button => button.disabled = false);
   }
 }
 

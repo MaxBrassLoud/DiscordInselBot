@@ -1206,6 +1206,27 @@ def can_see_moderation(user: dict, server_id: str) -> bool:
     return bool(roles & (ticket_admins | app_admins))
 
 
+def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
+    if _is_mbl(user):
+        return True
+    roles = _get_user_roles_for_server(user, server_id)
+    if not roles:
+        return False
+    ticket_perms = _load_ticket_server_perms(server_id)
+    if roles & set(ticket_perms["web_admin_role_ids"]):
+        return True
+    module_roles = set(_load_module_staff_map(server_id).get(str(ticket.get("module") or ""), []))
+    return bool(roles & module_roles)
+
+
+def can_manage_application(user: dict, server_id: str) -> bool:
+    if _is_mbl(user):
+        return True
+    roles = _get_user_roles_for_server(user, server_id)
+    perms = _load_app_server_perms(server_id)
+    return bool(roles & (set(perms["web_admin_role_ids"]) | set(perms["staff_role_ids"])))
+
+
 def has_moderation_access(user: dict) -> bool:
     return any(can_see_moderation(user, sid) for sid in _load_all_server_ids())
 
@@ -2085,11 +2106,92 @@ def api_ticket_detail(ticket_id):
             "closed_at": (ticket.get("closed_at") or "")[:16].replace("T", " "),
             "imported": bool(ticket.get("imported", False)),
             "import_source": ticket.get("import_source") or "",
+            "can_manage": can_manage_ticket(user, ticket, server_id),
         },
         "messages": messages,
         "participants": participants,
         "server_id": server_id,
     })
+
+
+def _run_bot_action(bot, coroutine, timeout: int = 90):
+    import asyncio
+    import contextvars
+    try:
+        loop = bot.loop
+    except Exception:
+        loop = None
+    if not loop or loop.is_closed() or not loop.is_running():
+        coroutine.close()
+        raise RuntimeError("Der Bot ist derzeit nicht bereit.")
+    # Bot manager routines must use the backend service client. Do not copy the
+    # Flask request's user JWT into the Discord event loop context.
+    future = contextvars.Context().run(asyncio.run_coroutine_threadsafe, coroutine, loop)
+    try:
+        return future.result(timeout=timeout)
+    except TimeoutError:
+        future.cancel()
+        raise RuntimeError("Die Aktion hat zu lange gedauert. Bitte Status erneut laden.")
+
+
+@app.route("/api/tickets/<int:ticket_id>/actions", methods=["POST"])
+@login_required
+def api_ticket_action(ticket_id: int):
+    user = session["user"]
+    server_id = request.args.get("server_id") or ""
+    if not server_id:
+        return jsonify({"error": "server_id fehlt."}), 400
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "").strip().lower()
+    if action != "close":
+        return jsonify({"error": "Diese Ticket-Aktion wird nicht unterstützt."}), 400
+
+    try:
+        rows = (sb("tickets").select("*").eq("server_id", server_id)
+                .eq("ticket_id", ticket_id).limit(1).execute().data or [])
+    except Exception as exc:
+        log.error("[api_ticket_action] Ticket konnte nicht geladen werden: %s", exc)
+        return jsonify({"error": "Ticket konnte nicht geladen werden."}), 503
+    if not rows:
+        return jsonify({"error": "Ticket nicht gefunden."}), 404
+    ticket = rows[0]
+    if not can_manage_ticket(user, ticket, server_id):
+        return jsonify({"error": "Du darfst dieses Ticket nicht schließen."}), 403
+    if str(ticket.get("status") or "open").lower() != "open":
+        return jsonify({"error": "Dieses Ticket ist bereits geschlossen."}), 409
+
+    bot = get_bot_instance()
+    if not bot or not bot.is_ready():
+        return jsonify({"error": "Der Bot ist derzeit offline. Schließen ist nicht verfügbar."}), 503
+
+    async def close_ticket_from_dashboard():
+        from bot.features.applications.actions import ApiActor
+        from bot.features.tickets.manager import TicketManager
+        from bot.features.tickets.storage import load_ticket, update_ticket
+        guild = bot.get_guild(int(server_id))
+        current = load_ticket(server_id, ticket_id)
+        if not current:
+            raise RuntimeError("Ticket nicht gefunden.")
+        if str(current.get("status") or "open").lower() != "open":
+            raise RuntimeError("Dieses Ticket ist bereits geschlossen.")
+        actor = ApiActor(str(user.get("display_name") or user.get("username") or "Dashboard"))
+        channel_id = current.get("channel_id")
+        channel = guild.get_channel(int(channel_id)) if guild and channel_id and str(channel_id).isdigit() else None
+        if guild and channel:
+            await TicketManager.close_ticket(guild, channel, current, actor)
+        else:
+            now = _utc_now().isoformat()
+            update_ticket(server_id, ticket_id, {
+                "status": "closed", "closed_at": now, "closed_by": str(actor.id),
+            })
+        return True
+
+    try:
+        _run_bot_action(bot, close_ticket_from_dashboard())
+        return jsonify({"ok": True, "status": "closed"})
+    except Exception as exc:
+        log.error("[api_ticket_action] Schließen fehlgeschlagen: %s", exc)
+        return jsonify({"error": str(exc) or "Ticket konnte nicht geschlossen werden."}), 409
 
 # ══════════════════════════════════════════════════════════════════════════════
 # API: /api/moderation
@@ -2149,6 +2251,133 @@ def api_moderation_detail(log_id: int):
     if not rows:
         return jsonify({"error": "Moderationslog nicht gefunden."}), 404
     return jsonify({"log": rows[0]})
+
+
+@app.route("/api/moderation/person/<target_id>", methods=["GET", "POST"])
+@login_required
+def api_moderation_person(target_id: str):
+    user = session["user"]
+    server_id = request.args.get("server_id") or ""
+    if not server_id or not can_see_moderation(user, server_id):
+        return jsonify({"error": "Keine Berechtigung für Moderationslogs."}), 403
+    if not target_id.isdigit():
+        return jsonify({"error": "Ungültige Nutzer-ID."}), 400
+
+    if request.method == "POST":
+        payload = request.get_json(silent=True) or {}
+        reason = str(payload.get("reason") or "").strip()
+        target_name = str(payload.get("target_name") or "").strip()[:100]
+        if not reason:
+            return jsonify({"error": "Bitte gib eine Notiz ein."}), 400
+        if len(reason) > 2000:
+            return jsonify({"error": "Notizen dürfen höchstens 2000 Zeichen lang sein."}), 400
+        moderator_name = user.get("display_name") or user.get("global_name") or user.get("username") or str(user.get("id", "Dashboard"))
+        try:
+            result = sb("moderation_logs").insert({
+                "server_id": server_id,
+                "action": "note",
+                "target_id": target_id,
+                "target_name": target_name or target_id,
+                "moderator_id": str(user.get("id") or ""),
+                "moderator_name": str(moderator_name)[:100],
+                "reason": reason,
+                "source": "dashboard",
+                "created_at": _utc_now().isoformat(),
+            }).execute()
+            row = (result.data or [None])[0]
+            return jsonify({"log": row}), 201
+        except Exception as exc:
+            log.error("[api_moderation_person] Notiz konnte nicht gespeichert werden: %s", exc)
+            return jsonify({"error": "Notiz konnte nicht gespeichert werden."}), 503
+
+    try:
+        rows = (sb("moderation_logs").select(
+            "id,server_id,action,audit_action,target_id,target_name,moderator_id,moderator_name,reason,source,created_at,duration_seconds,until"
+        ).eq("server_id", server_id).eq("target_id", target_id)
+         .order("created_at", desc=True).limit(200).execute().data or [])
+    except Exception as exc:
+        log.error("[api_moderation_person] Verlauf konnte nicht geladen werden: %s", exc)
+        return jsonify({"error": "Moderationsverlauf konnte nicht geladen werden."}), 503
+    return jsonify({"logs": rows})
+
+
+@app.route("/api/dashboard/health")
+@login_required
+def api_dashboard_health():
+    user = session["user"]
+    if not _is_mbl(user):
+        return jsonify({"error": "Kein Zugriff"}), 403
+
+    bot = get_bot_instance()
+    bot_ready = bool(bot and bot.is_ready())
+    critical_cogs = {
+        "Moderation": "ModerationCog",
+        "Tickets": "TicketsCog",
+        "Bewerbungen": "ApplicationsCog",
+        "Backups": "BackupCog",
+    }
+    loaded_cogs = getattr(bot, "cogs", {}) if bot else {}
+    features = [{"name": label, "ok": cog_name in loaded_cogs} for label, cog_name in critical_cogs.items()]
+
+    database_ok = False
+    database_error = None
+    try:
+        sb("moderation_logs").select("id").limit(1).execute()
+        database_ok = True
+    except Exception as exc:
+        database_error = str(exc)[:240]
+
+    latest_error = None
+    log_path = os.path.join(os.getcwd(), "Log", "app.log")
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="replace") as log_file:
+            for line in reversed(log_file.readlines()[-2000:]):
+                if " ERROR:" in line or " CRITICAL:" in line:
+                    latest_error = line.strip()[-500:]
+                    break
+    except OSError:
+        pass
+
+    backups = []
+    backup_error = None
+    try:
+        backups = (service_sb("database_backups").select("filename,created_at,total_rows")
+                   .order("created_at", desc=True).limit(100).execute().data or [])
+    except Exception as exc:
+        backup_error = str(exc)[:240]
+    latest_backup = ({"name": backups[0].get("filename"), "created_at": backups[0].get("created_at"), "total_rows": backups[0].get("total_rows", 0)} if backups else None)
+    backup_cog = loaded_cogs.get("BackupCog")
+    backup_last_error = getattr(backup_cog, "_last_error", None) if backup_cog else None
+    backup_interval_hours = 24.0
+    try:
+        from bot.core.database_backup import get_backup_interval_hours
+        backup_interval_hours = get_backup_interval_hours()
+    except Exception:
+        pass
+    backup_fresh = False
+    if latest_backup and latest_backup.get("created_at"):
+        try:
+            backup_at = datetime.fromisoformat(str(latest_backup["created_at"]).replace("Z", "+00:00"))
+            if backup_at.tzinfo is None:
+                backup_at = backup_at.replace(tzinfo=timezone.utc)
+            backup_fresh = (_utc_now() - backup_at).total_seconds() <= backup_interval_hours * 5400
+        except (TypeError, ValueError):
+            pass
+
+    return jsonify({
+        "bot": {"ok": bot_ready, "label": "Online" if bot_ready else "Offline"},
+        "database": {"ok": database_ok, "label": "Erreichbar" if database_ok else "Fehler", "error": database_error},
+        "features": features,
+        "latest_error": latest_error or database_error or backup_last_error,
+        "backup": {
+            "ok": backup_fresh and not backup_error and not backup_last_error,
+            "label": "Aktuell" if backup_fresh and not backup_error and not backup_last_error else "Prüfen",
+            "latest": latest_backup,
+            "count": len(backups),
+            "error": backup_error or backup_last_error or ("Letztes Backup liegt außerhalb des erwarteten Intervalls." if latest_backup and not backup_fresh else None),
+        },
+        "checked_at": _utc_now().isoformat(),
+    })
 
 # ══════════════════════════════════════════════════════════════════════════════
 # API: /api/applications
@@ -2382,11 +2611,90 @@ def api_application_detail(app_id):
             "claimed_by": app_data.get("claimed_by"),
             "imported": bool(app_data.get("imported", False)),
             "import_source": app_data.get("import_source") or "",
+            "can_manage": can_manage_application(user, server_id),
+            "has_channel": bool(app_data.get("channel_id") and not app_data.get("channel_closed_at")),
+            "channel_closed_at": app_data.get("channel_closed_at"),
         },
         "messages": messages,
         "participants": participants,
         "server_id": server_id,
     })
+
+
+@app.route("/api/applications/<int:app_id>/actions", methods=["POST"])
+@login_required
+def api_application_action(app_id: int):
+    user = session["user"]
+    server_id = request.args.get("server_id") or ""
+    if not server_id:
+        return jsonify({"error": "server_id fehlt."}), 400
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "").strip().lower()
+    reason = str(payload.get("reason") or "").strip()
+    action_map = {"accept": "annehmen", "reject": "ablehnen", "close": "schliessen"}
+    if action not in action_map:
+        return jsonify({"error": "Diese Bewerbungsaktion wird nicht unterstützt."}), 400
+    if action == "reject" and not reason:
+        return jsonify({"error": "Bitte gib einen Ablehnungsgrund ein."}), 400
+    if len(reason) > 1000:
+        return jsonify({"error": "Der Ablehnungsgrund darf höchstens 1000 Zeichen lang sein."}), 400
+
+    try:
+        rows = (sb("applications").select("*").eq("server_id", server_id)
+                .eq("app_id", app_id).limit(1).execute().data or [])
+    except Exception as exc:
+        log.error("[api_application_action] Bewerbung konnte nicht geladen werden: %s", exc)
+        return jsonify({"error": "Bewerbung konnte nicht geladen werden."}), 503
+    if not rows:
+        return jsonify({"error": "Bewerbung nicht gefunden."}), 404
+    application = rows[0]
+    if not can_manage_application(user, server_id):
+        return jsonify({"error": "Du darfst diese Bewerbung nicht bearbeiten."}), 403
+    if action in {"accept", "reject"} and application.get("status") != "open":
+        return jsonify({"error": "Nur offene Bewerbungen können angenommen oder abgelehnt werden."}), 409
+    if action == "close" and (application.get("status") == "closed" or application.get("channel_closed_at")):
+        return jsonify({"error": "Diese Bewerbung ist bereits geschlossen."}), 409
+
+    bot = get_bot_instance()
+    if not bot or not bot.is_ready():
+        return jsonify({"error": "Der Bot ist derzeit offline. Die Aktion ist nicht verfügbar."}), 503
+
+    async def perform_dashboard_action():
+        from bot.features.applications.actions import ApiActor, perform_action
+        from bot.features.applications.manager import ApplicationManager, load_application
+        current = load_application(server_id, app_id)
+        if not current:
+            raise RuntimeError("Bewerbung nicht gefunden.")
+        guild = bot.get_guild(int(server_id))
+        if not guild:
+            raise RuntimeError("Der Bot ist nicht mehr auf diesem Server.")
+        channel_id = current.get("channel_id")
+        channel = guild.get_channel(int(channel_id)) if channel_id and str(channel_id).isdigit() else None
+        if not channel and action == "close" and current.get("imported"):
+            from bot.features.applications.manager import update_application
+            update_application(server_id, app_id, {
+                "status": "closed", "closed_at": _utc_now().isoformat(),
+                "closed_by": str(user.get("id") or "Dashboard"),
+            })
+            return load_application(server_id, app_id)
+        if not channel:
+            raise RuntimeError("Der zugehörige Discord-Kanal wurde nicht gefunden.")
+        cfg = await ApplicationManager.get_server_config(server_id)
+        if not cfg:
+            raise RuntimeError("Die Bewerbungs-Konfiguration für diesen Server fehlt.")
+        actor = ApiActor(str(user.get("display_name") or user.get("username") or "Dashboard"))
+        await perform_action(
+            action=action_map[action], app=current, guild=guild, channel=channel,
+            actor=actor, cfg=cfg, bot=bot, reason=reason or None, staff_override=True,
+        )
+        return load_application(server_id, app_id)
+
+    try:
+        updated = _run_bot_action(bot, perform_dashboard_action())
+        return jsonify({"ok": True, "status": (updated or {}).get("status")})
+    except Exception as exc:
+        log.error("[api_application_action] Aktion fehlgeschlagen: %s", exc)
+        return jsonify({"error": str(exc) or "Bewerbungsaktion konnte nicht ausgeführt werden."}), 409
 
 # ══════════════════════════════════════════════════════════════════════════════
 # API: /api/member

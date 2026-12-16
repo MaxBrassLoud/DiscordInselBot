@@ -192,10 +192,18 @@ using (
 
 -- Moderation and member history are sensitive. Only Web-Admins can access
 -- moderation, while staff may inspect member-level dashboard data.
-grant select on public.moderation_logs to authenticated;
+grant select, insert on public.moderation_logs to authenticated;
+grant usage, select on sequence public.moderation_logs_id_seq to authenticated;
 drop policy if exists "dashboard reads moderation logs" on public.moderation_logs;
 create policy "dashboard reads moderation logs" on public.moderation_logs for select to authenticated
 using (public.dashboard_has_server_access(server_id, 2));
+drop policy if exists "dashboard admins add moderation notes" on public.moderation_logs;
+create policy "dashboard admins add moderation notes" on public.moderation_logs for insert to authenticated
+with check (
+  action = 'note'
+  and source = 'dashboard'
+  and public.dashboard_has_server_access(server_id, 2)
+);
 
 grant select on public.user_levels, public.birthdays, public.minecraft_names to authenticated;
 drop policy if exists "dashboard reads levels" on public.user_levels;

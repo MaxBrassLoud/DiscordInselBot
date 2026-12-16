@@ -125,6 +125,14 @@
             <div class="card-heading"><div><p class="card-kicker">Nächste Schritte</p><h2>Im Blick behalten</h2></div></div>
             <div id="attentionList" class="attention-list"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
           </article>
+
+          {% if is_mbl %}
+          <article class="overview-card health-card" id="systemHealth">
+            <div class="card-heading"><div><p class="card-kicker">Systemübersicht</p><h2>Bot &amp; Datenbank</h2></div><button class="button button-secondary" type="button" onclick="loadSystemHealth()">Aktualisieren</button></div>
+            <div id="healthStatus" class="health-grid"><div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div></div>
+            <div class="health-error" id="healthError"></div>
+          </article>
+          {% endif %}
         </section>
       </div>
     </main>
@@ -140,6 +148,7 @@
 <script>
   const CURRENT_SERVER_ID = {{ server_id | tojson }};
   const CAN_SEE_MODERATION = {{ moderation_access | tojson }};
+  const CAN_SEE_SYSTEM_HEALTH = {{ is_mbl | tojson }};
 
   const esc = value => String(value ?? '').replace(/[&<>"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[char]));
   const formatDate = value => {
@@ -232,6 +241,33 @@
     }
   }
 
+  function healthTile(label, value, ok, detail = '') {
+    return `<div class="health-item"><span class="health-indicator ${ok ? 'ok' : 'bad'}"></span><div><strong>${esc(label)}</strong><span>${esc(value)}</span>${detail ? `<small>${esc(detail)}</small>` : ''}</div></div>`;
+  }
+
+  async function loadSystemHealth() {
+    if (!CAN_SEE_SYSTEM_HEALTH) return;
+    const target = document.getElementById('healthStatus');
+    const errorBox = document.getElementById('healthError');
+    try {
+      const response = await fetch('/api/dashboard/health');
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Systemstatus konnte nicht geladen werden.');
+      const backup = data.backup || {};
+      const latestBackup = backup.latest ? formatDate(backup.latest.created_at) : 'Noch kein Backup';
+      target.innerHTML = healthTile('Bot', data.bot.label, data.bot.ok)
+        + healthTile('Datenbank', data.database.label, data.database.ok, data.database.error || '')
+        + (data.features || []).map(feature => healthTile(feature.name, feature.ok ? 'Geladen' : 'Nicht geladen', feature.ok)).join('')
+        + healthTile('Letztes Backup', latestBackup, backup.ok, `${backup.count || 0} gespeichert`);
+      errorBox.innerHTML = data.latest_error
+        ? `<strong>Letzter Fehler</strong><span>${esc(data.latest_error)}</span>`
+        : '<span>Keine Fehler aufgezeichnet.</span>';
+    } catch (error) {
+      target.innerHTML = `<div class="compact-empty"><strong>Status nicht verfügbar</strong><span>${esc(error.message)}</span></div>`;
+      errorBox.textContent = '';
+    }
+  }
+
   function closeSidebar() {
     document.body.classList.remove('sidebar-open');
     document.querySelector('[data-sidebar-toggle]').setAttribute('aria-expanded', 'false');
@@ -244,6 +280,7 @@
 
   loadServers();
   loadOverview();
+  loadSystemHealth();
 </script>
 </body>
 </html>

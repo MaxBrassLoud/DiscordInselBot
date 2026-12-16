@@ -301,6 +301,14 @@
       </div>
       <div class="info-rows" id="infoRows"></div>
     </div>
+
+    <div class="detail-card" id="ticketActionCard" style="display:none;">
+      <div class="detail-card-header"><span class="detail-card-title">Ticket verwalten</span></div>
+      <div class="detail-card-body ticket-action-body">
+        <button class="button button-danger" id="closeTicketButton" type="button" onclick="closeTicketFromDashboard()">Ticket schließen</button>
+        <p class="ticket-action-feedback" id="ticketActionFeedback" aria-live="polite"></p>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -400,6 +408,35 @@ function renderHeader(ticket) {
     const d = document.getElementById('ticketDesc');
     d.textContent = ticket.description;
     d.style.display = '';
+  }
+  renderTicketActions(ticket);
+}
+
+function renderTicketActions(ticket) {
+  const card = document.getElementById('ticketActionCard');
+  const button = document.getElementById('closeTicketButton');
+  if (!card || !button || !ticket.can_manage || ticket.status !== 'open') return;
+  card.style.display = '';
+  button.textContent = ticket.imported ? 'Importiertes Ticket schließen' : 'Ticket schließen';
+}
+
+async function closeTicketFromDashboard() {
+  if (!window.confirm('Möchtest du dieses Ticket wirklich schließen?')) return;
+  const button = document.getElementById('closeTicketButton');
+  const feedback = document.getElementById('ticketActionFeedback');
+  button.disabled = true;
+  feedback.textContent = 'Ticket wird geschlossen …';
+  try {
+    const response = await fetch(`/api/tickets/${TICKET_ID}/actions?server_id=${encodeURIComponent(SERVER_ID)}`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action: 'close'})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Ticket konnte nicht geschlossen werden.');
+    await load();
+  } catch (error) {
+    feedback.textContent = error.message;
+    button.disabled = false;
   }
 }
 

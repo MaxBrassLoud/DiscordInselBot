@@ -1717,6 +1717,14 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 .button-primary:hover { background: var(--primary-hover); color: var(--on-primary); }
 .button-secondary { color: var(--text2); background: var(--surface); }
 .button-secondary:hover { color: var(--primary); border-color: var(--primary); }
+.button-danger { border-color: #ef4444; color: #b91c1c; background: transparent; }
+.button-danger:hover { color: #fff; border-color: #dc2626; background: #dc2626; }
+.button:disabled { cursor: wait; opacity: .6; }
+.ticket-action-body, .application-action-body { display: grid; gap: 10px; }
+.application-action-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.application-action-body label { color: var(--muted-text); font-size: .78rem; font-weight: 650; }
+.application-action-body textarea { width: 100%; min-height: 76px; resize: vertical; padding: 10px 12px; color: var(--text); font: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.ticket-action-feedback { min-height: 1em; margin: 0; color: var(--muted-text); font-size: .78rem; overflow-wrap: anywhere; }
 
 /* 12-column Swiss grid with bento spans in a 1.618 : 1 primary split. */
 .overview-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: clamp(12px, 1.5vw, 20px); }
@@ -1732,6 +1740,28 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 .metric-caption { color: var(--muted-text); }
 .activity-card { grid-column: span 8; }
 .attention-card { grid-column: span 4; }
+.health-card { grid-column: span 12; }
+.health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 18px; }
+.health-item { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-raised, var(--surface)); }
+.health-item > div { display: grid; gap: 3px; min-width: 0; }
+.health-item strong { font-size: .82rem; }
+.health-item span:not(.health-indicator), .health-item small { color: var(--muted-text); font-size: .76rem; overflow-wrap: anywhere; }
+.health-indicator { flex: 0 0 9px; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: #e4a12d; }
+.health-indicator.ok { background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, .13); }
+.health-indicator.bad { background: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, .12); }
+.health-error { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; color: var(--muted-text); font-size: .77rem; }
+.health-error strong { color: var(--text); }
+.mod-note-form { display: grid; gap: 9px; margin: 20px 0 24px; padding: 15px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.mod-note-form label { font-size: .82rem; font-weight: 650; }
+.mod-note-form textarea { width: 100%; min-height: 88px; resize: vertical; padding: 10px 12px; color: var(--text); font: inherit; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.mod-note-form .button { justify-self: start; }
+.mod-note-feedback { min-height: 1em; margin: 0; color: var(--muted-text); font-size: .78rem; }
+.mod-timeline { display: grid; gap: 10px; }
+.mod-timeline-entry { padding: 13px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
+.mod-timeline-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.mod-timeline-top time, .mod-timeline-entry small { color: var(--muted-text); font-size: .72rem; }
+.mod-timeline-entry strong { font-size: .8rem; }
+.mod-timeline-entry p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; }
 .card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; margin-bottom: 13px; }
 .card-heading h2, .spotlight-content h2, .event-content h2 { margin: 0; color: var(--text); font-size: 1.03rem; letter-spacing: -.025em; }
 .card-heading a { color: var(--primary); font-size: .72rem; font-weight: 700; text-decoration: none; }
