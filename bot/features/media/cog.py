@@ -1,4 +1,5 @@
 import discord
+import aiohttp
 from discord.ext import commands
 from discord import app_commands
 import asyncio
@@ -6,6 +7,7 @@ import io
 import re
 import random
 import zipfile
+from urllib.parse import unquote, urlsplit
 
 from bot.core.settings import get_settings, upsert_settings
 from bot.utils.permissions import has_admin_rights
@@ -166,69 +168,122 @@ class MediaCog(commands.Cog):
             )
             return
 
-        await interaction.response.defer(ephemeral=True, thinking=True)
+        # Export is read-only: keep source messages in the media channel and
+        # make the resulting ZIP visible in the command channel.
+        await interaction.response.defer(thinking=True)
         # Discord limits uploads according to the guild's current upload limit.
         upload_limit = channel.guild.filesize_limit
         archive_buffer = io.BytesIO()
         attachment_count = 0
+        skipped_count = 0
         used_names: set[str] = set()
+        downloaded_urls: set[str] = set()
         try:
             with zipfile.ZipFile(
                 archive_buffer, mode="w", compression=zipfile.ZIP_DEFLATED,
                 compresslevel=1,
             ) as archive:
-                async for message in channel.history(limit=None, oldest_first=True):
-                    for attachment in message.attachments:
-                        # Keep original names while avoiding duplicate ZIP entries.
-                        base_name = attachment.filename.replace("\\", "/").rsplit("/", 1)[-1] or "medium"
-                        archive_name = base_name
-                        if archive_name in used_names:
-                            archive_name = f"{message.id}_{attachment.id}_{base_name}"
-                        used_names.add(archive_name)
-                        content = await attachment.read()
-                        archive.writestr(archive_name, content)
-                        attachment_count += 1
+                async with aiohttp.ClientSession(
+                    timeout=aiohttp.ClientTimeout(total=60)
+                ) as session:
+                    async for message in channel.history(limit=None, oldest_first=True):
+                        for attachment in message.attachments:
+                            # Keep original names while avoiding duplicate ZIP entries.
+                            base_name = attachment.filename.replace("\\", "/").rsplit("/", 1)[-1] or "medium"
+                            archive_name = base_name
+                            if archive_name in used_names:
+                                archive_name = f"{message.id}_{attachment.id}_{base_name}"
+                            used_names.add(archive_name)
+                            content = await attachment.read()
+                            archive.writestr(archive_name, content)
+                            attachment_count += 1
+
+                        # Forwarded images and video links are embeds, so they do
+                        # not appear in message.attachments. Export their actual
+                        # media URLs as well.
+                        embed_urls: list[str] = []
+                        for embed in message.embeds:
+                            if embed.image and embed.image.url:
+                                embed_urls.append(embed.image.url)
+                            if embed.thumbnail and embed.thumbnail.url:
+                                embed_urls.append(embed.thumbnail.url)
+                            for field in embed.fields:
+                                if field.name == "🎬 Video":
+                                    match = re.search(r"\((https?://[^)]+)\)", field.value)
+                                    if match:
+                                        embed_urls.append(match.group(1))
+
+                        for url in embed_urls:
+                            if url in downloaded_urls:
+                                continue
+                            downloaded_urls.add(url)
+                            try:
+                                async with session.get(url) as response:
+                                    response.raise_for_status()
+                                    content = await response.read()
+                                    url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                                    base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
+                                    base_name = base_name.replace("\\", "_").replace("/", "_")
+                                    archive_name = base_name
+                                    if archive_name in used_names:
+                                        stem, dot, suffix = base_name.rpartition(".")
+                                        prefix = f"{message.id}_{attachment_count + 1}_"
+                                        archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
+                                    used_names.add(archive_name)
+                                    archive.writestr(archive_name, content)
+                                    attachment_count += 1
+                            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                                skipped_count += 1
+                                logger.warning(f"[media_exportieren] Embed-Medium konnte nicht geladen werden: {e}")
+
+                            if archive_buffer.tell() > upload_limit:
+                                await interaction.followup.send(
+                                    "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
+                                    "Der Export wurde abgebrochen."
+                                )
+                                return
+
                         if archive_buffer.tell() > upload_limit:
                             await interaction.followup.send(
                                 "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
-                                "Der Export wurde abgebrochen.", ephemeral=True
+                                "Der Export wurde abgebrochen."
                             )
                             return
 
             if archive_buffer.tell() > upload_limit:
                 await interaction.followup.send(
                     "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
-                    "Der Export wurde abgebrochen.", ephemeral=True
+                    "Der Export wurde abgebrochen."
                 )
                 return
 
             if not attachment_count:
                 await interaction.followup.send(
-                    "ℹ️ Im Medienkanal wurden keine Dateianhänge gefunden.", ephemeral=True
+                    "ℹ️ Im Medienkanal wurden keine herunterladbaren Medien gefunden."
                 )
                 return
 
             archive_buffer.seek(0)
             await interaction.followup.send(
-                content=f"✅ {attachment_count} Medien-Datei(en) aus {channel.mention} als ZIP:",
+                content=(
+                    f"✅ {attachment_count} Medien-Datei(en) aus {channel.mention} als ZIP:"
+                    + (f" ({skipped_count} eingebettete Datei(en) konnten nicht geladen werden.)" if skipped_count else "")
+                ),
                 file=discord.File(archive_buffer, filename="medien_export.zip"),
-                ephemeral=True,
             )
         except discord.Forbidden:
             await interaction.followup.send(
-                "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden.",
-                ephemeral=True,
+                "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden."
             )
         except discord.HTTPException as e:
             logger.error(f"[media_exportieren] Discord-Fehler: {e}")
             await interaction.followup.send(
-                "❌ Beim Laden oder Senden der Medien ist ein Discord-Fehler aufgetreten.",
-                ephemeral=True,
+                "❌ Beim Laden oder Senden der Medien ist ein Discord-Fehler aufgetreten."
             )
         except Exception as e:
             logger.error(f"[media_exportieren] Fehler: {e}")
             await interaction.followup.send(
-                "❌ Der Medienexport ist fehlgeschlagen.", ephemeral=True
+                "❌ Der Medienexport ist fehlgeschlagen."
             )
 
     @commands.Cog.listener()
