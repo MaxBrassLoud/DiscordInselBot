@@ -788,7 +788,7 @@ class WrappedCog(commands.Cog):
             try:
                 await asyncio.to_thread(self._purge_old_data_sync, server_id, cutoff)
             except Exception as error:
-                logger.error("[wrapped] Aufräumen für %s fehlgeschlagen: %s", server_id, error)
+                logger.exception("[wrapped] Aufräumen für %s fehlgeschlagen: %s", server_id, error)
 
     @retention_task.before_loop
     async def before_retention_task(self):

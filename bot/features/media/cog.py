@@ -12,6 +12,7 @@ from urllib.parse import unquote, urlsplit
 from bot.core.settings import get_settings, upsert_settings
 from bot.utils.permissions import has_admin_rights
 from bot.utils.logger import get_logger
+from .download import read_embed_media
 from .forwarder import (
     forward_image, forward_video, forward_youtube, forward_twitch_clip,
     check_already_posted, YOUTUBE_PATTERN, TWITCH_CLIP_PATTERN,
@@ -230,9 +231,8 @@ class MediaCog(commands.Cog):
             )
             return
 
-        # Export is read-only: keep source messages in the media channel and
-        # make the resulting ZIP visible in the command channel.
-        await interaction.response.defer(thinking=True)
+        # Keep source messages intact; export replies are visible only to the requester.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         # Discord limits uploads according to the guild's current upload limit.
         upload_limit = channel.guild.filesize_limit
         media_files: list[tuple[str, bytes]] = []
@@ -240,6 +240,7 @@ class MediaCog(commands.Cog):
         skipped_count = 0
         used_names: set[str] = set()
         downloaded_urls: set[str] = set()
+        source_cache: dict = {}
         try:
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=60)
@@ -251,7 +252,16 @@ class MediaCog(commands.Cog):
                         if archive_name in used_names:
                             archive_name = f"{message.id}_{attachment.id}_{base_name}"
                         used_names.add(archive_name)
-                        media_files.append((archive_name, await attachment.read()))
+                        try:
+                            content = await attachment.read()
+                        except discord.HTTPException as error:
+                            skipped_count += 1
+                            logger.warning(
+                                "[media_exportieren] Anhang %s nicht abrufbar (HTTP %s)",
+                                attachment.id, error.status,
+                            )
+                            continue
+                        media_files.append((archive_name, content))
                         attachment_count += 1
 
                     # Forwarded images and video links are embeds, so they do
@@ -273,34 +283,42 @@ class MediaCog(commands.Cog):
                             continue
                         downloaded_urls.add(url)
                         try:
-                            async with session.get(url) as response:
-                                response.raise_for_status()
-                                content = await response.read()
-                                url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-                                base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
-                                base_name = base_name.replace("\\", "_").replace("/", "_")
-                                archive_name = base_name
-                                if archive_name in used_names:
-                                    stem, dot, suffix = base_name.rpartition(".")
-                                    prefix = f"{message.id}_{attachment_count + 1}_"
-                                    archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
-                                used_names.add(archive_name)
-                                media_files.append((archive_name, content))
-                                attachment_count += 1
+                            content = await read_embed_media(
+                                session, self.bot, message, url, source_cache,
+                            )
+                            url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                            base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
+                            base_name = base_name.replace("\\", "_").replace("/", "_")
+                            archive_name = base_name
+                            if archive_name in used_names:
+                                stem, dot, suffix = base_name.rpartition(".")
+                                prefix = f"{message.id}_{attachment_count + 1}_"
+                                archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
+                            used_names.add(archive_name)
+                            media_files.append((archive_name, content))
+                            attachment_count += 1
                         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                             skipped_count += 1
-                            logger.warning(f"[media_exportieren] Embed-Medium konnte nicht geladen werden: {e}")
+                            logger.warning(
+                                "[media_exportieren] Medium in Nachricht %s nicht abrufbar (%s, HTTP %s)",
+                                message.id, type(e).__name__, getattr(e, "status", "unbekannt"),
+                            )
 
             if not attachment_count:
                 await interaction.followup.send(
-                    "ℹ️ Im Medienkanal wurden keine herunterladbaren Medien gefunden."
+                    f"⚠️ {skipped_count} Medien gefunden, aber keine Datei konnte geladen werden. "
+                    "Die Links sind möglicherweise nicht mehr gültig oder die Originalnachrichten nicht erreichbar."
+                    if skipped_count else
+                    "ℹ️ Im Medienkanal wurden keine herunterladbaren Medien gefunden.",
+                    ephemeral=True,
                 )
                 return
 
             chunks, too_large_count = _build_zip_chunks(media_files, upload_limit)
             if not chunks:
                 await interaction.followup.send(
-                    "❌ Keine der gefundenen Dateien passt in das Upload-Limit dieses Servers."
+                    "❌ Keine der gefundenen Dateien passt in das Upload-Limit dieses Servers.",
+                    ephemeral=True,
                 )
                 return
 
@@ -310,24 +328,28 @@ class MediaCog(commands.Cog):
                 await interaction.followup.send(
                     content=(
                         f"✅ Medienexport {index}/{total_chunks} aus {channel.mention} "
-                        f"({attachment_count} Datei(en) insgesamt)."
+                        f"({attachment_count - too_large_count} Datei(en) insgesamt)."
                         + (f" {skipped_count} Datei(en) konnten nicht geladen oder waren zu groß." if skipped_count else "")
                     ),
                     file=discord.File(archive_buffer, filename=f"medien_export_{index:02d}.zip"),
+                    ephemeral=True,
                 )
         except discord.Forbidden:
             await interaction.followup.send(
-                "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden."
+                "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden.",
+                ephemeral=True,
             )
         except discord.HTTPException as e:
             logger.error(f"[media_exportieren] Discord-Fehler: {e}")
             await interaction.followup.send(
-                "❌ Beim Laden oder Senden der Medien ist ein Discord-Fehler aufgetreten."
+                "❌ Beim Laden oder Senden der Medien ist ein Discord-Fehler aufgetreten.",
+                ephemeral=True,
             )
         except Exception as e:
             logger.error(f"[media_exportieren] Fehler: {e}")
             await interaction.followup.send(
-                "❌ Der Medienexport ist fehlgeschlagen."
+                "❌ Der Medienexport ist fehlgeschlagen.",
+                ephemeral=True,
             )
 
     @commands.Cog.listener()

@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import io
-import logging
 import threading
 from pathlib import PurePosixPath
 
 from PIL import Image, ImageOps, ImageSequence
 
 from bot.core.supabase_client import get_service_supabase
+from bot.utils.logger import get_logger
 
-logger = logging.getLogger("media.storage")
+logger = get_logger("media.storage")
+logger.setLevel("INFO")
 
 BUCKET_NAME = "discord-media"
 MAX_IMAGE_DIMENSION = 2560
@@ -42,6 +43,7 @@ def _ensure_public_bucket() -> None:
                 except Exception:
                     raise create_error
         _bucket_ready = True
+        logger.info("[media.storage] Storage-Bucket %s erreichbar", BUCKET_NAME)
 
 
 def _compact_image(data: bytes) -> tuple[bytes, str | None, str | None]:
@@ -101,13 +103,13 @@ async def store_discord_image(
             content_type = attachment.content_type or "application/octet-stream"
             extension = PurePosixPath(attachment.filename).suffix.lstrip(".") or "bin"
 
-    _ensure_public_bucket()
     object_path = (
         f"{guild_id}/{channel_id}/{message_id}/"
         f"{attachment.id}.{extension}"
     )
 
     def upload_and_get_url() -> str:
+        _ensure_public_bucket()
         bucket = get_service_supabase().storage.from_(BUCKET_NAME)
         bucket.upload(
             object_path,
@@ -116,4 +118,9 @@ async def store_discord_image(
         )
         return bucket.get_public_url(object_path)
 
-    return await asyncio.to_thread(upload_and_get_url)
+    url = await asyncio.to_thread(upload_and_get_url)
+    logger.info(
+        "[media.storage] Bild gespeichert: %s/%s (%s -> %s Bytes)",
+        BUCKET_NAME, object_path, len(raw_data), len(compacted),
+    )
+    return url
