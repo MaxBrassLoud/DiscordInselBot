@@ -75,10 +75,17 @@ def _build_log_html(ticket: dict, messages: list[dict], closer: discord.Member) 
             if parsed.scheme not in {"http", "https"}:
                 continue
             filename = parsed.path.rsplit("/", 1)[-1] or "Anhang öffnen"
-            attachments.append(
-                f'<a class="attachment" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
-                f'📎 {escape(filename)}</a>'
-            )
+            safe_url = escape(url, quote=True)
+            if filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff")):
+                attachments.append(
+                    f'<a class="attachment attachment-image" href="{safe_url}" target="_blank" rel="noopener noreferrer">'
+                    f'<img src="{safe_url}" alt="{escape(filename, quote=True)}" loading="lazy"></a>'
+                )
+            else:
+                attachments.append(
+                    f'<a class="attachment" href="{safe_url}" target="_blank" rel="noopener noreferrer">'
+                    f'📎 {escape(filename)}</a>'
+                )
         content_html = escape(content) if content else '<span class="time">Keine Textnachricht</span>'
         attachments_html = f'<div class="attachments">{"".join(attachments)}</div>' if attachments else ""
         message_cards.append(

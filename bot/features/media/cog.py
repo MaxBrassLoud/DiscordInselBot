@@ -23,6 +23,68 @@ logger = get_logger("media")
 INSTANCE_DELAY = random.uniform(0.2, 1.5)
 
 
+def _zip_media_files(files: list[tuple[str, bytes]]) -> io.BytesIO:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(
+        buffer, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=1,
+    ) as archive:
+        for filename, content in files:
+            archive.writestr(filename, content)
+    buffer.seek(0)
+    return buffer
+
+
+def _build_zip_chunks(
+    files: list[tuple[str, bytes]], upload_limit: int,
+) -> tuple[list[io.BytesIO], int]:
+    """Pack files into upload-safe ZIPs, skipping a single file if it cannot fit."""
+    if not files:
+        return [], 0
+
+    # Reserve room for ZIP headers and the slight expansion of incompressible data.
+    reserve = min(512 * 1024, max(32 * 1024, upload_limit // 100))
+    target_size = max(1, upload_limit - reserve)
+    groups: list[list[tuple[str, bytes]]] = []
+    current: list[tuple[str, bytes]] = []
+    current_raw_size = 0
+    skipped = 0
+
+    for item in files:
+        item_size = len(item[1])
+        if current and current_raw_size + item_size > target_size:
+            groups.append(current)
+            current = []
+            current_raw_size = 0
+        if item_size > target_size:
+            single = _zip_media_files([item])
+            if single.getbuffer().nbytes <= upload_limit:
+                groups.append([item])
+            else:
+                skipped += 1
+            continue
+        current.append(item)
+        current_raw_size += item_size
+    if current:
+        groups.append(current)
+
+    chunks: list[io.BytesIO] = []
+    for group in groups:
+        zipped = _zip_media_files(group)
+        if zipped.getbuffer().nbytes <= upload_limit:
+            chunks.append(zipped)
+        elif len(group) == 1:
+            skipped += 1
+        else:
+            # A compressed archive can still exceed the limit due to ZIP overhead.
+            midpoint = len(group) // 2
+            left, left_skipped = _build_zip_chunks(group[:midpoint], upload_limit)
+            right, right_skipped = _build_zip_chunks(group[midpoint:], upload_limit)
+            chunks.extend(left)
+            chunks.extend(right)
+            skipped += left_skipped + right_skipped
+    return chunks, skipped
+
+
 class SetupMediaView(discord.ui.View):
     def __init__(self, guild_id: int, current_config: dict | None = None):
         super().__init__(timeout=300)
@@ -173,89 +235,61 @@ class MediaCog(commands.Cog):
         await interaction.response.defer(thinking=True)
         # Discord limits uploads according to the guild's current upload limit.
         upload_limit = channel.guild.filesize_limit
-        archive_buffer = io.BytesIO()
+        media_files: list[tuple[str, bytes]] = []
         attachment_count = 0
         skipped_count = 0
         used_names: set[str] = set()
         downloaded_urls: set[str] = set()
         try:
-            with zipfile.ZipFile(
-                archive_buffer, mode="w", compression=zipfile.ZIP_DEFLATED,
-                compresslevel=1,
-            ) as archive:
-                async with aiohttp.ClientSession(
-                    timeout=aiohttp.ClientTimeout(total=60)
-                ) as session:
-                    async for message in channel.history(limit=None, oldest_first=True):
-                        for attachment in message.attachments:
-                            # Keep original names while avoiding duplicate ZIP entries.
-                            base_name = attachment.filename.replace("\\", "/").rsplit("/", 1)[-1] or "medium"
-                            archive_name = base_name
-                            if archive_name in used_names:
-                                archive_name = f"{message.id}_{attachment.id}_{base_name}"
-                            used_names.add(archive_name)
-                            content = await attachment.read()
-                            archive.writestr(archive_name, content)
-                            attachment_count += 1
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=60)
+            ) as session:
+                async for message in channel.history(limit=None, oldest_first=True):
+                    for attachment in message.attachments:
+                        base_name = attachment.filename.replace("\\", "/").rsplit("/", 1)[-1] or "medium"
+                        archive_name = base_name
+                        if archive_name in used_names:
+                            archive_name = f"{message.id}_{attachment.id}_{base_name}"
+                        used_names.add(archive_name)
+                        media_files.append((archive_name, await attachment.read()))
+                        attachment_count += 1
 
-                        # Forwarded images and video links are embeds, so they do
-                        # not appear in message.attachments. Export their actual
-                        # media URLs as well.
-                        embed_urls: list[str] = []
-                        for embed in message.embeds:
-                            if embed.image and embed.image.url:
-                                embed_urls.append(embed.image.url)
-                            if embed.thumbnail and embed.thumbnail.url:
-                                embed_urls.append(embed.thumbnail.url)
-                            for field in embed.fields:
-                                if field.name == "🎬 Video":
-                                    match = re.search(r"\((https?://[^)]+)\)", field.value)
-                                    if match:
-                                        embed_urls.append(match.group(1))
+                    # Forwarded images and video links are embeds, so they do
+                    # not appear in message.attachments.
+                    embed_urls: list[str] = []
+                    for embed in message.embeds:
+                        if embed.image and embed.image.url:
+                            embed_urls.append(embed.image.url)
+                        if embed.thumbnail and embed.thumbnail.url:
+                            embed_urls.append(embed.thumbnail.url)
+                        for field in embed.fields:
+                            if field.name == "🎬 Video":
+                                match = re.search(r"\((https?://[^)]+)\)", field.value)
+                                if match:
+                                    embed_urls.append(match.group(1))
 
-                        for url in embed_urls:
-                            if url in downloaded_urls:
-                                continue
-                            downloaded_urls.add(url)
-                            try:
-                                async with session.get(url) as response:
-                                    response.raise_for_status()
-                                    content = await response.read()
-                                    url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-                                    base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
-                                    base_name = base_name.replace("\\", "_").replace("/", "_")
-                                    archive_name = base_name
-                                    if archive_name in used_names:
-                                        stem, dot, suffix = base_name.rpartition(".")
-                                        prefix = f"{message.id}_{attachment_count + 1}_"
-                                        archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
-                                    used_names.add(archive_name)
-                                    archive.writestr(archive_name, content)
-                                    attachment_count += 1
-                            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-                                skipped_count += 1
-                                logger.warning(f"[media_exportieren] Embed-Medium konnte nicht geladen werden: {e}")
-
-                            if archive_buffer.tell() > upload_limit:
-                                await interaction.followup.send(
-                                    "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
-                                    "Der Export wurde abgebrochen."
-                                )
-                                return
-
-                        if archive_buffer.tell() > upload_limit:
-                            await interaction.followup.send(
-                                "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
-                                "Der Export wurde abgebrochen."
-                            )
-                            return
-
-            if archive_buffer.tell() > upload_limit:
-                await interaction.followup.send(
-                    "❌ Das ZIP überschreitet das Upload-Limit dieses Servers. "
-                    "Der Export wurde abgebrochen."
-                )
-                return
+                    for url in embed_urls:
+                        if url in downloaded_urls:
+                            continue
+                        downloaded_urls.add(url)
+                        try:
+                            async with session.get(url) as response:
+                                response.raise_for_status()
+                                content = await response.read()
+                                url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
+                                base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
+                                base_name = base_name.replace("\\", "_").replace("/", "_")
+                                archive_name = base_name
+                                if archive_name in used_names:
+                                    stem, dot, suffix = base_name.rpartition(".")
+                                    prefix = f"{message.id}_{attachment_count + 1}_"
+                                    archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
+                                used_names.add(archive_name)
+                                media_files.append((archive_name, content))
+                                attachment_count += 1
+                        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                            skipped_count += 1
+                            logger.warning(f"[media_exportieren] Embed-Medium konnte nicht geladen werden: {e}")
 
             if not attachment_count:
                 await interaction.followup.send(
@@ -263,14 +297,24 @@ class MediaCog(commands.Cog):
                 )
                 return
 
-            archive_buffer.seek(0)
-            await interaction.followup.send(
-                content=(
-                    f"✅ {attachment_count} Medien-Datei(en) aus {channel.mention} als ZIP:"
-                    + (f" ({skipped_count} eingebettete Datei(en) konnten nicht geladen werden.)" if skipped_count else "")
-                ),
-                file=discord.File(archive_buffer, filename="medien_export.zip"),
-            )
+            chunks, too_large_count = _build_zip_chunks(media_files, upload_limit)
+            if not chunks:
+                await interaction.followup.send(
+                    "❌ Keine der gefundenen Dateien passt in das Upload-Limit dieses Servers."
+                )
+                return
+
+            skipped_count += too_large_count
+            total_chunks = len(chunks)
+            for index, archive_buffer in enumerate(chunks, start=1):
+                await interaction.followup.send(
+                    content=(
+                        f"✅ Medienexport {index}/{total_chunks} aus {channel.mention} "
+                        f"({attachment_count} Datei(en) insgesamt)."
+                        + (f" {skipped_count} Datei(en) konnten nicht geladen oder waren zu groß." if skipped_count else "")
+                    ),
+                    file=discord.File(archive_buffer, filename=f"medien_export_{index:02d}.zip"),
+                )
         except discord.Forbidden:
             await interaction.followup.send(
                 "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden."

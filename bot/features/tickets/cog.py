@@ -5,6 +5,8 @@ from discord import app_commands
 from bot.core.supabase_client import get_supabase
 from bot.utils.permissions import has_admin_rights
 from bot.utils.logger import get_logger
+from bot.features.media.forwarder import IMAGE_EXTENSIONS
+from bot.features.media.storage import store_discord_image
 from .setup_views import TicketSetupView
 from .storage import (
     append_message, load_ticket, update_ticket,
@@ -101,7 +103,28 @@ class TicketsCog(commands.Cog):
                 return
 
             ticket_id   = result.data[0]["ticket_id"]
-            attachments = [a.url for a in message.attachments]
+            attachments = []
+            for attachment in message.attachments:
+                is_image = (
+                    (attachment.content_type and attachment.content_type.startswith("image/"))
+                    or any(attachment.filename.lower().endswith(ext) for ext in IMAGE_EXTENSIONS)
+                )
+                if not is_image:
+                    attachments.append(attachment.url)
+                    continue
+                try:
+                    attachments.append(await store_discord_image(
+                        attachment,
+                        guild_id=message.guild.id,
+                        channel_id=message.channel.id,
+                        message_id=message.id,
+                    ))
+                except Exception as storage_error:
+                    logger.warning(
+                        f"[ticket message] Bild {attachment.filename} konnte nicht dauerhaft gespeichert werden: "
+                        f"{storage_error}"
+                    )
+                    attachments.append(attachment.url)
             append_message(
                 server_id=server_id,
                 ticket_id=ticket_id,

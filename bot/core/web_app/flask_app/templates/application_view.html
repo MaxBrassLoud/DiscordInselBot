@@ -535,11 +535,13 @@ function renderMessages(messages, app) {
     const editHist  = msg.edit_history || [];
     const hasEdits  = editHist.length > 0;
 
-    const atts = (msg.attachments||[]).map(url =>
-      `<a class="att-link" href="${escHtml(url)}" target="_blank" rel="noopener">
-        📎 ${escHtml(url.split('/').pop().split('?')[0]||'Anhang')}
-       </a>`
-    ).join('');
+    const atts = (msg.attachments||[]).map(url => {
+      const filename = url.split('/').pop().split('?')[0]||'Anhang';
+      const isImage = /\.(?:png|jpe?g|gif|webp|bmp|tiff)$/i.test(filename);
+      return isImage
+        ? `<a class="att-link att-image-link" href="${escHtml(url)}" target="_blank" rel="noopener"><img class="att-image" src="${escHtml(url)}" alt="${escHtml(filename)}" loading="lazy"></a>`
+        : `<a class="att-link" href="${escHtml(url)}" target="_blank" rel="noopener">📎 ${escHtml(filename)}</a>`;
+    }).join('');
 
     let extraTags = '';
     if (isDeleted) {

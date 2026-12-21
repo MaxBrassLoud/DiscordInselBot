@@ -2,6 +2,7 @@ import re
 import asyncio
 import yt_dlp
 import discord
+from bot.features.media.storage import store_discord_image
 
 YOUTUBE_PATTERN = re.compile(
     r'(https?://(?:www\.)?(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/shorts/)[\w\-&=?%]+)'
@@ -39,8 +40,20 @@ async def check_already_posted(bot: discord.Client, image_channel: discord.TextC
 
 
 async def forward_image(image_channel: discord.TextChannel, attachment: discord.Attachment, message: discord.Message):
+    image_url = attachment.url
+    try:
+        image_url = await store_discord_image(
+            attachment,
+            guild_id=message.guild.id,
+            channel_id=message.channel.id,
+            message_id=message.id,
+        )
+    except Exception as e:
+        # Keep forwarding working if storage is temporarily unavailable.
+        print(f"[Media Storage] Bild konnte nicht dauerhaft gespeichert werden: {e}")
+
     embed = discord.Embed(color=0x5865F2, timestamp=message.created_at)
-    embed.set_image(url=attachment.url)
+    embed.set_image(url=image_url)
     embed.set_author(name=message.author.display_name, icon_url=message.author.display_avatar.url)
     embed.add_field(name="📌 Kanal",     value=message.channel.mention, inline=True)
     embed.add_field(name="🔗 Nachricht", value=f"[Zum Original]({message.jump_url})", inline=True)

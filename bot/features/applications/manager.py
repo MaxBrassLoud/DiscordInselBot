@@ -47,6 +47,8 @@ from urllib.parse import urlsplit
 import discord
 
 from bot.core.supabase_client import get_supabase
+from bot.features.media.forwarder import IMAGE_EXTENSIONS
+from bot.features.media.storage import store_discord_image
 from bot.utils.logger import get_logger
 from bot.utils.transcript_html import transcript_document, transcript_fact
 
@@ -391,10 +393,17 @@ def build_app_log_html(app: dict, messages: list[dict], actor_name: str) -> byte
             if parsed.scheme not in {"http", "https"}:
                 continue
             filename = parsed.path.rsplit("/", 1)[-1] or "Anhang öffnen"
-            attachments.append(
-                f'<a class="attachment" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">'
-                f'📎 {escape(filename)}</a>'
-            )
+            safe_url = escape(url, quote=True)
+            if filename.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff")):
+                attachments.append(
+                    f'<a class="attachment attachment-image" href="{safe_url}" target="_blank" rel="noopener noreferrer">'
+                    f'<img src="{safe_url}" alt="{escape(filename, quote=True)}" loading="lazy"></a>'
+                )
+            else:
+                attachments.append(
+                    f'<a class="attachment" href="{safe_url}" target="_blank" rel="noopener noreferrer">'
+                    f'📎 {escape(filename)}</a>'
+                )
         content_html = escape(content) if content else '<span class="time">Keine Textnachricht</span>'
         attachments_html = f'<div class="attachments">{"".join(attachments)}</div>' if attachments else ""
         message_cards.append(
@@ -420,7 +429,27 @@ async def save_application_transcript(channel, app: dict, actor_name: str) -> by
     messages = []
     async for message in channel.history(limit=None, oldest_first=True):
         parts = [message.content or ""]
-        parts.extend(attachment.url for attachment in message.attachments)
+        persistent_attachments = []
+        for attachment in message.attachments:
+            is_image = (
+                (attachment.content_type and attachment.content_type.startswith("image/"))
+                or any(attachment.filename.lower().endswith(ext) for ext in IMAGE_EXTENSIONS)
+            )
+            if is_image:
+                try:
+                    persistent_attachments.append(await store_discord_image(
+                        attachment,
+                        guild_id=message.guild.id,
+                        channel_id=message.channel.id,
+                        message_id=message.id,
+                    ))
+                    continue
+                except Exception as storage_error:
+                    logger.warning(
+                        f"[application transcript] Bild {attachment.filename} konnte nicht dauerhaft gespeichert werden: "
+                        f"{storage_error}"
+                    )
+            persistent_attachments.append(attachment.url)
         for embed in message.embeds:
             parts.extend(str(value) for value in (embed.title, embed.description) if value)
             parts.extend(f"{field.name}: {field.value}" for field in embed.fields)
@@ -428,6 +457,7 @@ async def save_application_transcript(channel, app: dict, actor_name: str) -> by
             "user": message.author.display_name,
             "timestamp": message.created_at.isoformat(),
             "content": "\n".join(part for part in parts if part),
+            "attachments": persistent_attachments,
         })
     html = build_app_log_html(app, messages, actor_name)
     get_supabase().table("application_transcripts").upsert({
