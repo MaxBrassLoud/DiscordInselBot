@@ -1,4 +1,5 @@
 import asyncio
+import httpx
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -47,3 +48,35 @@ def test_discord_presentation_has_three_pages():
         view.stop()
 
     asyncio.run(check())
+
+
+def test_retention_purge_retries_temporary_supabase_network_errors(monkeypatch):
+    import bot.features.wrapped.cog as wrapped_cog
+
+    calls = []
+
+    class Query:
+        def delete(self):
+            return self
+
+        def eq(self, *_args):
+            return self
+
+        def lt(self, *_args):
+            return self
+
+        def execute(self):
+            calls.append(True)
+            if len(calls) == 1:
+                raise httpx.ReadError("temporary network read failure")
+
+    class Supabase:
+        def table(self, _name):
+            return Query()
+
+    monkeypatch.setattr(wrapped_cog, "get_service_supabase", lambda: Supabase())
+    monkeypatch.setattr(wrapped_cog.time, "sleep", lambda _delay: None)
+
+    wrapped_cog.WrappedCog._purge_old_data_sync("123", "2025-01-01")
+
+    assert len(calls) == 3

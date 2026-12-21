@@ -3,9 +3,9 @@ import aiohttp
 from discord.ext import commands
 from discord import app_commands
 import asyncio
-import io
 import re
 import random
+import tempfile
 import zipfile
 from urllib.parse import unquote, urlsplit
 
@@ -24,8 +24,8 @@ logger = get_logger("media")
 INSTANCE_DELAY = random.uniform(0.2, 1.5)
 
 
-def _zip_media_files(files: list[tuple[str, bytes]]) -> io.BytesIO:
-    buffer = io.BytesIO()
+def _zip_media_files(files: list[tuple[str, bytes]]) -> tempfile.SpooledTemporaryFile:
+    buffer = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
     with zipfile.ZipFile(
         buffer, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=1,
     ) as archive:
@@ -33,57 +33,6 @@ def _zip_media_files(files: list[tuple[str, bytes]]) -> io.BytesIO:
             archive.writestr(filename, content)
     buffer.seek(0)
     return buffer
-
-
-def _build_zip_chunks(
-    files: list[tuple[str, bytes]], upload_limit: int,
-) -> tuple[list[io.BytesIO], int]:
-    """Pack files into upload-safe ZIPs, skipping a single file if it cannot fit."""
-    if not files:
-        return [], 0
-
-    # Reserve room for ZIP headers and the slight expansion of incompressible data.
-    reserve = min(512 * 1024, max(32 * 1024, upload_limit // 100))
-    target_size = max(1, upload_limit - reserve)
-    groups: list[list[tuple[str, bytes]]] = []
-    current: list[tuple[str, bytes]] = []
-    current_raw_size = 0
-    skipped = 0
-
-    for item in files:
-        item_size = len(item[1])
-        if current and current_raw_size + item_size > target_size:
-            groups.append(current)
-            current = []
-            current_raw_size = 0
-        if item_size > target_size:
-            single = _zip_media_files([item])
-            if single.getbuffer().nbytes <= upload_limit:
-                groups.append([item])
-            else:
-                skipped += 1
-            continue
-        current.append(item)
-        current_raw_size += item_size
-    if current:
-        groups.append(current)
-
-    chunks: list[io.BytesIO] = []
-    for group in groups:
-        zipped = _zip_media_files(group)
-        if zipped.getbuffer().nbytes <= upload_limit:
-            chunks.append(zipped)
-        elif len(group) == 1:
-            skipped += 1
-        else:
-            # A compressed archive can still exceed the limit due to ZIP overhead.
-            midpoint = len(group) // 2
-            left, left_skipped = _build_zip_chunks(group[:midpoint], upload_limit)
-            right, right_skipped = _build_zip_chunks(group[midpoint:], upload_limit)
-            chunks.extend(left)
-            chunks.extend(right)
-            skipped += left_skipped + right_skipped
-    return chunks, skipped
 
 
 class SetupMediaView(discord.ui.View):
@@ -235,12 +184,52 @@ class MediaCog(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         # Discord limits uploads according to the guild's current upload limit.
         upload_limit = channel.guild.filesize_limit
-        media_files: list[tuple[str, bytes]] = []
-        attachment_count = 0
+        reserve = min(512 * 1024, max(32 * 1024, upload_limit // 100))
+        target_chunk_size = max(1, upload_limit - reserve)
+        current_files: list[tuple[str, bytes]] = []
+        current_raw_size = 0
+        found_count = 0
+        sent_count = 0
         skipped_count = 0
+        chunk_count = 0
         used_names: set[str] = set()
         downloaded_urls: set[str] = set()
         source_cache: dict = {}
+
+        async def send_zip_group(files: list[tuple[str, bytes]]) -> None:
+            nonlocal chunk_count, skipped_count, sent_count
+            if not files:
+                return
+            archive_buffer = _zip_media_files(files)
+            size = archive_buffer.seek(0, 2)
+            archive_buffer.seek(0)
+            if size > upload_limit:
+                archive_buffer.close()
+                if len(files) == 1:
+                    skipped_count += 1
+                    return
+                midpoint = len(files) // 2
+                await send_zip_group(files[:midpoint])
+                await send_zip_group(files[midpoint:])
+                return
+
+            chunk_count += 1
+            sent_count += len(files)
+            try:
+                await interaction.followup.send(
+                    content=f"📦 Medienexport: ZIP-Teil {chunk_count}",
+                    file=discord.File(archive_buffer, filename=f"medien_export_{chunk_count:02d}.zip"),
+                    ephemeral=True,
+                )
+            finally:
+                archive_buffer.close()
+
+        async def flush_current_chunk() -> None:
+            nonlocal current_files, current_raw_size
+            await send_zip_group(current_files)
+            current_files = []
+            current_raw_size = 0
+
         try:
             async with aiohttp.ClientSession(
                 timeout=aiohttp.ClientTimeout(total=60)
@@ -261,8 +250,16 @@ class MediaCog(commands.Cog):
                                 attachment.id, error.status,
                             )
                             continue
-                        media_files.append((archive_name, content))
-                        attachment_count += 1
+                        if current_files and current_raw_size + len(content) > target_chunk_size:
+                            await flush_current_chunk()
+                        if len(content) > target_chunk_size:
+                            await send_zip_group([(archive_name, content)])
+                        else:
+                            current_files.append((archive_name, content))
+                            current_raw_size += len(content)
+                            if current_raw_size >= target_chunk_size:
+                                await flush_current_chunk()
+                        found_count += 1
 
                     # Forwarded images and video links are embeds, so they do
                     # not appear in message.attachments.
@@ -287,16 +284,24 @@ class MediaCog(commands.Cog):
                                 session, self.bot, message, url, source_cache,
                             )
                             url_name = unquote(urlsplit(url).path.rsplit("/", 1)[-1])
-                            base_name = url_name or f"embed_{message.id}_{attachment_count + 1}.bin"
+                            base_name = url_name or f"embed_{message.id}_{found_count + 1}.bin"
                             base_name = base_name.replace("\\", "_").replace("/", "_")
                             archive_name = base_name
                             if archive_name in used_names:
                                 stem, dot, suffix = base_name.rpartition(".")
-                                prefix = f"{message.id}_{attachment_count + 1}_"
+                                prefix = f"{message.id}_{found_count + 1}_"
                                 archive_name = f"{prefix}{stem}.{suffix}" if dot else f"{prefix}{base_name}"
                             used_names.add(archive_name)
-                            media_files.append((archive_name, content))
-                            attachment_count += 1
+                            if current_files and current_raw_size + len(content) > target_chunk_size:
+                                await flush_current_chunk()
+                            if len(content) > target_chunk_size:
+                                await send_zip_group([(archive_name, content)])
+                            else:
+                                current_files.append((archive_name, content))
+                                current_raw_size += len(content)
+                                if current_raw_size >= target_chunk_size:
+                                    await flush_current_chunk()
+                            found_count += 1
                         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
                             skipped_count += 1
                             logger.warning(
@@ -304,7 +309,8 @@ class MediaCog(commands.Cog):
                                 message.id, type(e).__name__, getattr(e, "status", "unbekannt"),
                             )
 
-            if not attachment_count:
+            await flush_current_chunk()
+            if not found_count:
                 await interaction.followup.send(
                     f"⚠️ {skipped_count} Medien gefunden, aber keine Datei konnte geladen werden. "
                     "Die Links sind möglicherweise nicht mehr gültig oder die Originalnachrichten nicht erreichbar."
@@ -314,26 +320,18 @@ class MediaCog(commands.Cog):
                 )
                 return
 
-            chunks, too_large_count = _build_zip_chunks(media_files, upload_limit)
-            if not chunks:
+            if not sent_count:
                 await interaction.followup.send(
                     "❌ Keine der gefundenen Dateien passt in das Upload-Limit dieses Servers.",
                     ephemeral=True,
                 )
                 return
 
-            skipped_count += too_large_count
-            total_chunks = len(chunks)
-            for index, archive_buffer in enumerate(chunks, start=1):
-                await interaction.followup.send(
-                    content=(
-                        f"✅ Medienexport {index}/{total_chunks} aus {channel.mention} "
-                        f"({attachment_count - too_large_count} Datei(en) insgesamt)."
-                        + (f" {skipped_count} Datei(en) konnten nicht geladen oder waren zu groß." if skipped_count else "")
-                    ),
-                    file=discord.File(archive_buffer, filename=f"medien_export_{index:02d}.zip"),
-                    ephemeral=True,
-                )
+            await interaction.followup.send(
+                f"✅ {sent_count} Datei(en) in {chunk_count} ZIP-Teil(en) aus {channel.mention} exportiert."
+                + (f" {skipped_count} Datei(en) waren zu groß." if skipped_count else ""),
+                ephemeral=True,
+            )
         except discord.Forbidden:
             await interaction.followup.send(
                 "❌ Der Bot darf den Medienkanal nicht lesen oder den Export nicht senden.",

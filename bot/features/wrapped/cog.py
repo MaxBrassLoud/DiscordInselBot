@@ -15,6 +15,7 @@ import time
 from typing import DefaultDict, Iterable
 
 import discord
+import httpx
 from discord import app_commands
 from discord.ext import commands, tasks
 
@@ -797,10 +798,16 @@ class WrappedCog(commands.Cog):
     @staticmethod
     def _purge_old_data_sync(server_id: str, cutoff: str) -> None:
         sb = get_service_supabase()
-        for table in (
-            "wrapped_user_daily", "wrapped_guild_daily",
-        ):
-            sb.table(table).delete().eq("server_id", server_id).lt("activity_date", cutoff).execute()
+        tables = ("wrapped_user_daily", "wrapped_guild_daily")
+        for attempt in range(3):
+            try:
+                for table in tables:
+                    sb.table(table).delete().eq("server_id", server_id).lt("activity_date", cutoff).execute()
+                return
+            except httpx.TransportError:
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
 
 
 async def setup(bot: commands.Bot):

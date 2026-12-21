@@ -21,6 +21,7 @@ def fixtures(status=404, url="https://cdn.discordapp.com/attachments/20/30/clip.
     context.__aenter__.return_value = response
     session = SimpleNamespace(get=Mock(return_value=context))
     message = SimpleNamespace(
+        id=50,
         guild=SimpleNamespace(id=10),
         embeds=[SimpleNamespace(fields=[SimpleNamespace(
             name="🔗 Nachricht", value="[Zum Original](https://discord.com/channels/10/20/40)",
