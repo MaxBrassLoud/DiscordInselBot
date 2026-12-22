@@ -785,6 +785,67 @@ class ModerationCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @commands.Cog.listener()
+    async def on_message_edit(self, before: discord.Message, after: discord.Message) -> None:
+        """Keep every distinct message revision in the moderation timeline."""
+        if not after.guild or before.content == after.content:
+            return
+        try:
+            get_supabase().table("moderation_logs").insert({
+                "server_id": str(after.guild.id),
+                "action": "message_edit",
+                "target_id": str(after.author.id),
+                "target_name": str(after.author),
+                "moderator_id": str(after.author.id),
+                "moderator_name": str(after.author),
+                "reason": "Nachricht bearbeitet",
+                "source": "message",
+                "audit_details": {
+                    "message_id": str(after.id),
+                    "channel_id": str(after.channel.id),
+                    "channel_name": str(after.channel),
+                    "before": before.content,
+                    "after": after.content,
+                    "attachments": [item.url for item in after.attachments],
+                },
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }).execute()
+        except Exception as exc:
+            logger.warning("[moderation] Nachrichtbearbeitung konnte nicht gespeichert werden: %s", exc)
+
+    @commands.Cog.listener()
+    async def on_message_delete(self, message: discord.Message) -> None:
+        """Keep the last known content and attachments of deleted messages."""
+        if not message.guild:
+            return
+        try:
+            get_supabase().table("moderation_logs").insert({
+                "server_id": str(message.guild.id),
+                "action": "message_delete",
+                "target_id": str(message.author.id),
+                "target_name": str(message.author),
+                "moderator_id": str(message.author.id),
+                "moderator_name": str(message.author),
+                "reason": "Nachricht gelöscht",
+                "source": "message",
+                "audit_details": {
+                    "message_id": str(message.id),
+                    "channel_id": str(message.channel.id),
+                    "channel_name": str(message.channel),
+                    "original": message.content,
+                    "attachments": [item.url for item in message.attachments],
+                },
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            }).execute()
+        except Exception as exc:
+            logger.warning("[moderation] Nachrichtenlöschung konnte nicht gespeichert werden: %s", exc)
+
+    @commands.Cog.listener()
+    async def on_bulk_message_delete(self, messages: list[discord.Message]) -> None:
+        """Record messages removed through Discord's bulk-delete action."""
+        for message in messages:
+            await self.on_message_delete(message)
+
     async def cog_load(self) -> None:
         self.audit_log_sync.start()
 

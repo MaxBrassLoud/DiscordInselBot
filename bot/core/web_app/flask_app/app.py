@@ -2292,7 +2292,7 @@ def api_moderation_person(target_id: str):
 
     try:
         rows = (sb("moderation_logs").select(
-            "id,server_id,action,audit_action,target_id,target_name,moderator_id,moderator_name,reason,source,created_at,duration_seconds,until"
+            "id,server_id,action,audit_action,target_id,target_name,moderator_id,moderator_name,reason,source,created_at,duration_seconds,until,audit_details"
         ).eq("server_id", server_id).eq("target_id", target_id)
          .order("created_at", desc=True).limit(200).execute().data or [])
     except Exception as exc:

@@ -171,7 +171,7 @@
       <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span> Moderationslogs
     </a>{% endif %}
     {% if moderation_access %}<a href="/dashboard/wrapped{% if server_id %}?server_id={{ server_id }}{% endif %}" class="nav-item">
-      <span class="nav-icon" aria-hidden="true">🏝️</span> Wrapped
+      <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M5 19l3-7 4 3 4-7 3 11"/><path d="m14 8 2-3 2 3"/></svg></span> Wrapped
     </a>{% endif %}
     <a href="/dashboard/user" class="nav-item {% if active_tab == 'user' %}active{% endif %}">
       <span class="nav-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Nutzer
@@ -627,7 +627,18 @@ async function previewModerationPerson(targetId, targetName, row) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Moderationsverlauf konnte nicht geladen werden.');
     const logs = data.logs || [];
-    const timeline = logs.map(entry => `<article class="mod-timeline-entry"><div class="mod-timeline-top"><span class="module-chip">${escHtml(entry.action || 'Aktion')}</span><time>${escHtml(formatLogDate(entry.created_at))}</time></div><strong>${escHtml(entry.moderator_name || entry.moderator_id || 'System')}</strong><p>${escHtml(entry.reason || 'Kein Grund hinterlegt.')}</p>${entry.duration_seconds ? `<small>Dauer: ${escHtml(entry.duration_seconds)} Sekunden</small>` : ''}</article>`).join('');
+    const timeline = logs.map(entry => {
+      const details = entry.audit_details && typeof entry.audit_details === 'object' ? entry.audit_details : {};
+      const isEdit = entry.action === 'message_edit';
+      const isDelete = entry.action === 'message_delete';
+      const messageVersions = isEdit
+        ? `<div class="message-version"><span>Vorherige Version</span><p>${escHtml(details.before || 'Leere Nachricht')}</p></div><div class="message-version"><span>Neue Version</span><p>${escHtml(details.after || 'Leere Nachricht')}</p></div>`
+        : isDelete ? `<div class="message-version"><span>Gelöschte Nachricht · gespeicherter letzter Stand</span><p>${escHtml(details.original || 'Leere Nachricht')}</p></div>` : '';
+      const messageMeta = (isEdit || isDelete) ? `<small class="message-log-meta">${escHtml(details.channel_name || 'Unbekannter Kanal')} · Nachricht ${escHtml(details.message_id || '—')}</small>` : '';
+      const actionLabel = isEdit ? 'Nachricht bearbeitet' : isDelete ? 'Nachricht gelöscht' : escHtml(entry.action || 'Aktion');
+      const actorLabel = (isEdit || isDelete) ? `Nachricht von ${entry.target_name || entry.target_id || 'Unbekannt'}` : (entry.moderator_name || entry.moderator_id || 'System');
+      return `<article class="mod-timeline-entry"><div class="mod-timeline-top"><span class="module-chip">${actionLabel}</span><time>${escHtml(formatLogDate(entry.created_at))}</time></div><strong>${escHtml(actorLabel)}</strong>${messageMeta}${messageVersions || `<p>${escHtml(entry.reason || 'Kein Grund hinterlegt.')}</p>`}${entry.duration_seconds ? `<small>Dauer: ${escHtml(entry.duration_seconds)} Sekunden</small>` : ''}</article>`;
+    }).join('');
     detail.innerHTML = `<div class="split-detail-header"><button type="button" class="split-back" onclick="closePreview()" aria-label="Zurück zur Liste">← Liste</button><span class="module-chip">${logs.length} Einträge</span></div>
       <div class="split-detail-body"><p class="split-record-type">Personenakte · ${escHtml(targetId)}</p><h2>${escHtml(targetName || targetId)}</h2>
       <form class="mod-note-form" onsubmit="submitModerationNote(event, '${escHtml(targetId)}', decodeURIComponent('${encodeURIComponent(targetName || targetId)}'))"><label for="moderationNote">Interne Notiz hinzufügen</label><textarea id="moderationNote" name="reason" maxlength="2000" required placeholder="Notiz zum Moderationsverlauf …"></textarea><button class="button button-primary" type="submit">Notiz speichern</button><p class="mod-note-feedback" id="moderationNoteFeedback" aria-live="polite"></p></form>
@@ -915,14 +926,16 @@ function renderModeration(logs, actions, params, searchQuery) {
     const warnings = person.logs.filter(entry => entry.action === 'warn').length;
     const timeouts = person.logs.filter(entry => ['timeout', 'timeout_native'].includes(entry.action)).length;
     const notes = person.logs.filter(entry => entry.action === 'note').length;
-    const badges = `<span class="module-chip">${warnings} Verwarnungen</span> <span class="module-chip">${timeouts} Timeouts</span> <span class="module-chip">${notes} Notizen</span>`;
+    const edits = person.logs.filter(entry => entry.action === 'message_edit').length;
+    const deletions = person.logs.filter(entry => entry.action === 'message_delete').length;
+    const badges = `<span class="module-chip">${warnings} Verwarnungen</span> <span class="module-chip">${timeouts} Timeouts</span> <span class="module-chip">${notes} Notizen</span>${edits ? ` <span class="module-chip">${edits} Nachrichtenänderungen</span>` : ''}${deletions ? ` <span class="module-chip">${deletions} Löschungen</span>` : ''}`;
     return `<tr class="mod-log-row" onclick="previewModerationPerson('${escHtml(person.id)}', decodeURIComponent('${encodeURIComponent(person.name)}'), this)" tabindex="0" role="button"
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();previewModerationPerson('${escHtml(person.id)}', decodeURIComponent('${encodeURIComponent(person.name)}'), this)}">
     <td>${escHtml(person.name)}</td><td><span class="mono">${escHtml(person.id)}</span></td><td>${badges}</td>
     <td><span class="mono">${formatLogDate(person.latest)}</span></td><td><span class="muted">Verlauf öffnen ›</span></td>
   </tr>`;
   }).join('');
-  inject(renderSplitWorkspace(filterBar, `<div class="table-wrap"><table class="data-table">
+  inject(renderSplitWorkspace(filterBar, `<div class="table-wrap moderation-table-wrap"><table class="data-table moderation-table">
     <thead><tr><th>Person</th><th>Nutzer-ID</th><th>Verlauf</th><th>Letzter Eintrag</th><th></th></tr></thead>
     <tbody>${rows}</tbody></table></div>`, 'moderation'));
 }
