@@ -15,19 +15,6 @@ def _duration(seconds: int) -> str:
 
 
 def wrapped_page(summary: YearSummary, name: str, page: int) -> discord.Embed:
-    busiest_days = sorted(
-        summary.daily_activity,
-        key=lambda day: (day.messages, day.voice_seconds, day.activity_date),
-        reverse=True,
-    )[:10]
-    day_fields = tuple(
-        (
-            day.activity_date,
-            f"💬 {_number(day.messages)} Nachrichten\n🎙️ {_duration(day.voice_seconds)} Voice",
-        )
-        for day in busiest_days
-        if day.messages or day.voice_seconds
-    ) or (("Noch keine Tageswerte", "Für dieses Jahr wurden noch keine Aktivitäten erfasst."),)
     pages = (
         ("🏝️ Dein Insel Wrapped", f"**{name}**, hier ist dein Jahr auf der Insel.",
          discord.Color.teal(), (
@@ -49,8 +36,6 @@ def wrapped_page(summary: YearSummary, name: str, page: int) -> discord.Embed:
              ("📺 Stream-Zeit", _duration(summary.stream_seconds)),
              ("📷 Video-Zeit", _duration(summary.video_seconds)),
          )),
-        ("📅 Tagesübersicht", "Deine zehn aktivsten Tage mit Nachrichten und Voice-Zeit.",
-         discord.Color.blue(), day_fields),
     )
     title, description, color, fields = pages[page]
     embed = discord.Embed(title=f"{title} · {summary.year}", description=description, color=color)
@@ -77,7 +62,7 @@ class WrappedPages(discord.ui.View):
 
     async def _show(self, interaction: discord.Interaction):
         self.previous.disabled = self.page == 0
-        self.next_page.disabled = self.page == 3
+        self.next_page.disabled = self.page == 2
         await interaction.response.edit_message(
             embed=wrapped_page(self.summary, self.name, self.page), view=self
         )
@@ -89,5 +74,5 @@ class WrappedPages(discord.ui.View):
 
     @discord.ui.button(label="Weiter", style=discord.ButtonStyle.primary)
     async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.page = min(3, self.page + 1)
+        self.page = min(2, self.page + 1)
         await self._show(interaction)

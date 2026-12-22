@@ -58,51 +58,6 @@ def register_wrapped_routes(app, login_required, service_sb, is_mbl, access_rank
             logger.error("[wrapped] Serverübersicht fehlgeschlagen: %s", error)
             return jsonify({"error": "Wrapped-Daten konnten nicht geladen werden."}), 503
 
-    @app.route("/api/wrapped/daily")
-    @login_required
-    def api_wrapped_daily():
-        sid = request.args.get("server_id", "")
-        year = valid_year(request.args.get("year"))
-        user_id = request.args.get("user_id", "")
-        if sid not in admin_servers(session["user"]):
-            return jsonify({"error": "Kein Zugriff"}), 403
-        if year is None:
-            return jsonify({"error": "Ungültiges Jahr"}), 400
-        if user_id and not user_id.isdigit():
-            return jsonify({"error": "Ungültige Nutzer-ID"}), 400
-        try:
-            table = "wrapped_user_daily" if user_id else "wrapped_guild_daily"
-            query = (service_sb(table).select("activity_date,messages,voice_seconds")
-                     .eq("server_id", sid).gte("activity_date", f"{year}-01-01")
-                     .lt("activity_date", f"{year + 1}-01-01"))
-            if user_id:
-                query = query.eq("user_id", user_id)
-            rows = query.execute().data or []
-            rows.sort(key=lambda row: str(row.get("activity_date") or ""))
-            return jsonify({"days": rows})
-        except Exception as error:
-            logger.error("[wrapped] Tagesübersicht fehlgeschlagen: %s", error)
-            return jsonify({"error": "Wrapped-Daten konnten nicht geladen werden."}), 503
-
-    @app.route("/api/wrapped/users")
-    @login_required
-    def api_wrapped_users():
-        sid = request.args.get("server_id", "")
-        year = valid_year(request.args.get("year"))
-        if sid not in admin_servers(session["user"]):
-            return jsonify({"error": "Kein Zugriff"}), 403
-        if year is None:
-            return jsonify({"error": "Ungültiges Jahr"}), 400
-        try:
-            rows = (service_sb("wrapped_user_daily").select("user_id")
-                    .eq("server_id", sid).gte("activity_date", f"{year}-01-01")
-                    .lt("activity_date", f"{year + 1}-01-01").execute().data or [])
-            users = sorted({str(row["user_id"]) for row in rows if row.get("user_id")})
-            return jsonify({"users": users})
-        except Exception as error:
-            logger.error("[wrapped] Nutzerliste fehlgeschlagen: %s", error)
-            return jsonify({"error": "Nutzerliste konnte nicht geladen werden."}), 503
-
     @app.route("/api/wrapped/release", methods=["POST"])
     @login_required
     def api_wrapped_release():

@@ -9,6 +9,13 @@
   <style>
     .profile-body { max-width: 1100px; margin: 0 auto; padding: 22px; }
     @media(max-width:768px){ .profile-body { padding: 14px; } }
+    .profile-wrapped-chart { margin-top: 16px; padding: 14px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg-surface); }
+    .profile-wrapped-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .profile-wrapped-controls label { display: flex; align-items: center; gap: 6px; color: var(--text2); font-size: .82rem; }
+    .profile-wrapped-controls select, .profile-wrapped-controls input { max-width: 100%; }
+    .profile-wrapped-controls input[type=range] { flex: 1; min-width: 150px; accent-color: var(--green2); }
+    .profile-wrapped-svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .profile-wrapped-axis { fill: var(--text3); font: 11px sans-serif; }
 
     /* Search */
     .search-box { display:flex; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
@@ -473,6 +480,89 @@ function renderProfile(d) {
 }
 
 let profileWrappedRequest = 0;
+function renderProfileWrappedChart(root, summary, yearValue) {
+  const metric = root.querySelector('[data-chart-metric]');
+  const windowSelect = root.querySelector('[data-chart-window]');
+  const pan = root.querySelector('[data-chart-pan]');
+  const svg = root.querySelector('svg');
+  const ns = 'http://www.w3.org/2000/svg';
+  const recorded = new Map((summary.daily_activity || []).map(day => [String(day.activity_date), day]));
+  const first = new Date(Date.UTC(yearValue, 0, 1));
+  const last = yearValue === new Date().getFullYear()
+    ? new Date() : new Date(Date.UTC(yearValue, 11, 31));
+  const days = [];
+  for (const cursor = new Date(first); cursor <= last; cursor.setUTCDate(cursor.getUTCDate() + 1)) {
+    const date = cursor.toISOString().slice(0, 10);
+    const row = recorded.get(date) || {};
+    days.push({date, messages: Number(row.messages) || 0, voice_seconds: Number(row.voice_seconds) || 0});
+  }
+  function draw() {
+    const metricKey = metric.value;
+    const windowDays = Math.min(days.length || 1, Number(windowSelect.value) || 90);
+    const maxStart = Math.max(0, days.length - windowDays);
+    pan.max = String(maxStart);
+    if (Number(pan.value) > maxStart) pan.value = String(maxStart);
+    const start = Number(pan.value) || 0;
+    const visible = days.slice(start, start + windowDays);
+    const values = visible.map(day => day[metricKey]);
+    const peak = Math.max(1, ...values);
+    const left = 44, right = 788, top = 18, bottom = 216;
+    const xStep = visible.length > 1 ? (right - left) / (visible.length - 1) : 0;
+    svg.replaceChildren();
+    for (let tick = 0; tick <= 4; tick++) {
+      const y = top + (bottom - top) * tick / 4;
+      const grid = document.createElementNS(ns, 'line');
+      grid.setAttribute('x1', left); grid.setAttribute('x2', right);
+      grid.setAttribute('y1', y); grid.setAttribute('y2', y);
+      grid.setAttribute('stroke', 'currentColor'); grid.setAttribute('opacity', '.13');
+      svg.append(grid);
+      const label = document.createElementNS(ns, 'text');
+      const value = peak * (4 - tick) / 4;
+      label.setAttribute('x', left - 7); label.setAttribute('y', y + 4);
+      label.setAttribute('text-anchor', 'end'); label.setAttribute('class', 'profile-wrapped-axis');
+      label.textContent = metricKey === 'voice_seconds' ? `${(value / 3600).toFixed(1)}h` : Math.round(value).toLocaleString('de-DE');
+      svg.append(label);
+    }
+    const coords = visible.map((day, i) => ({
+      x: left + xStep * i,
+      y: bottom - (bottom - top) * day[metricKey] / peak,
+      day,
+    }));
+    if (coords.length) {
+      const line = document.createElementNS(ns, 'polyline');
+      line.setAttribute('points', coords.map(point => `${point.x},${point.y}`).join(' '));
+      line.setAttribute('fill', 'none'); line.setAttribute('stroke', 'var(--green2)');
+      line.setAttribute('stroke-width', '2.5'); line.setAttribute('stroke-linejoin', 'round');
+      svg.append(line);
+      for (const point of coords) {
+        const dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', point.x); dot.setAttribute('cy', point.y);
+        dot.setAttribute('r', coords.length <= 90 ? '2.7' : '1.5');
+        dot.setAttribute('fill', 'var(--green2)');
+        const title = document.createElementNS(ns, 'title');
+        title.textContent = metricKey === 'voice_seconds'
+          ? `${point.day.date}: ${(point.day.voice_seconds / 3600).toFixed(1)} Voice-Stunden`
+          : `${point.day.date}: ${point.day.messages.toLocaleString('de-DE')} Nachrichten`;
+        dot.append(title); svg.append(dot);
+      }
+    }
+    for (const [date, x, anchor] of [[visible[0]?.date, left, 'start'], [visible[visible.length - 1]?.date, right, 'end']]) {
+      if (!date) continue;
+      const label = document.createElementNS(ns, 'text');
+      label.setAttribute('x', x); label.setAttribute('y', 244);
+      label.setAttribute('text-anchor', anchor); label.setAttribute('class', 'profile-wrapped-axis');
+      label.textContent = date;
+      svg.append(label);
+    }
+  }
+  metric.addEventListener('change', draw);
+  windowSelect.addEventListener('change', () => { pan.value = pan.max; draw(); });
+  pan.addEventListener('input', draw);
+  pan.max = String(Math.max(0, days.length - Math.min(days.length || 1, Number(windowSelect.value) || 90)));
+  pan.value = pan.max;
+  draw();
+}
+
 async function loadProfileWrapped(userId) {
   const requestId = ++profileWrappedRequest;
   const target = document.getElementById('profileWrappedResults');
@@ -489,7 +579,7 @@ async function loadProfileWrapped(userId) {
       return;
     }
     const n = value => (Number(value) || 0).toLocaleString('de-DE');
-    target.innerHTML = data.summaries.map(s => `
+    target.innerHTML = data.summaries.map((s, index) => `
       <div class="summary-grid" style="margin-bottom:14px">
         <strong style="grid-column:1/-1">${esc(s.server_name)}</strong>
         <div><div class="profile-stat-num">${n(s.messages)}</div><div class="profile-stat-label">Nachrichten</div></div>
@@ -497,7 +587,20 @@ async function loadProfileWrapped(userId) {
         <div><div class="profile-stat-num">${n(s.active_days)}</div><div class="profile-stat-label">Aktive Tage</div></div>
         <div><div class="profile-stat-num">${n(s.reactions_given)}</div><div class="profile-stat-label">Reaktionen</div></div>
         <div><div class="profile-stat-num">${n(s.commands_used)}</div><div class="profile-stat-label">Bot-Befehle</div></div>
+        <div class="profile-wrapped-chart" data-profile-wrapped-chart="${index}" style="grid-column:1/-1">
+          <strong>Aktivität im Jahresverlauf</strong>
+          <div class="profile-wrapped-controls">
+            <label>Wert <select data-chart-metric><option value="messages">Nachrichten</option><option value="voice_seconds">Voice-Zeit</option></select></label>
+            <label>Zoom <select data-chart-window><option value="30">30 Tage</option><option value="90" selected>90 Tage</option><option value="180">180 Tage</option><option value="365">Ganzes Jahr</option></select></label>
+            <label style="flex:1">Zeitraum <input data-chart-pan type="range" min="0" max="0" value="0" aria-label="Zeitraum verschieben"></label>
+          </div>
+          <svg class="profile-wrapped-svg" viewBox="0 0 800 260" role="img" aria-label="Tägliche Aktivität"></svg>
+        </div>
       </div>`).join('');
+    data.summaries.forEach((summary, index) => {
+      const chart = target.querySelector(`[data-profile-wrapped-chart="${index}"]`);
+      if (chart) renderProfileWrappedChart(chart, summary, Number(year.value));
+    });
   } catch (error) {
     if (requestId === profileWrappedRequest) target.textContent = error.message;
   }
