@@ -41,6 +41,10 @@ Tickets, Bewerbungen, Moderation, Events und Abstimmungen. Externe Dienste könn
 | Open-API | API-Key-geschützter Zugriff auf Mitglieder, Rollen, Serverdaten, Events, Ranglisten und Bewerbungstickets |
 | Betrieb | Datenbank-Backups, Wiederherstellung, Logdateien und Werkzeuge für API-Keys und Importe |
 
+Feature Requests lassen sich außerdem über ein CLI für Codex und lokale
+Entwicklung lesen und pflegen. Die Befehle `list`, `show` und `update` stehen
+unter [Feature-Request-CLI](#feature-request-cli).
+
 Die geladenen Module stehen in `FEATURE_COGS` in
 [`bot/core/server.py`](bot/core/server.py). Der Linkschutz ist im Repository
 vorhanden und in dieser Liste standardmäßig auskommentiert. Zum Aktivieren müssen
@@ -157,7 +161,7 @@ Vor Schemaänderungen ein Backup erstellen.
 | Tickets | `ticket_servers.sql`, `ticket_modules.sql`, `ticket_modules_roles.sql`, `tickets.sql`, `ticket_messages.sql`, `ticket_participants.sql`, `ticket_reminders.sql` |
 | Bewerbungen | `application_servers.sql`, `applications.sql`, `application_messages.sql`, `application_participants.sql`, anschließend `application_ticket_api.sql` |
 | Moderation | `moderation_logs.sql`, `word_filter.sql`, `raid_forbidden_images.sql`, `raid_ignored_roles.sql`, bei Linkschutz `link_protection.sql` |
-| Community | `birthdays.sql`, `minecraft_names.sql`, `user_levels.sql`, `events.sql`, `game_nights.sql`, `feature_suggestions.sql` |
+| Community | `birthdays.sql`, `minecraft_names.sql`, `user_levels.sql`, `events.sql`, `game_nights.sql`, `feature_suggestions.sql`, `editable_messages.sql` |
 | Voice und Streams | `voice_channels.sql`, `voice_creator_config.sql`, `stream_notifications_accounts.sql`, `stream_live_nicknames.sql` |
 | Abstimmungen | `votings.sql`, `voting_responses.sql`, `voting_voter_log.sql` |
 | Jahresrückblick | `wrapped.sql` |
@@ -233,7 +237,8 @@ Admin-, Moderator- oder Inhaberrechte.
 | Level | `/level info`, `/level top`, `/level setup`, `/level editxp`, `/level reset` |
 | Events | `/event setup`, `/event erstellen`, `/event list`, `/event edit`, `/spieleabend erstellen`, `/spieleabend loeschen` |
 | Streams | `/streamalerts setup`, `/streamalerts add`, `/streamalerts list`, `/streamalerts check`, `/streamalerts toggle`, `/streamalerts resend` |
-| Medien und Namen | `/media setup_media`, `/media bearbeiten`, `/name minecraft`, `/name others` |
+| Medien und Namen | `/media setup_media`, `/media bearbeiten`, `/media exportieren`, `/name minecraft`, `/name others` |
+| Bearbeitbare Nachrichten | `/nachricht neu`, `/nachricht bearbeiten` (Embeds mit Minecraft-Koordinaten, Fortschritt und Material-/Aufgabenlisten) |
 | Abstimmungen | `/abstimmung erstellen`, `/abstimmung status`, `/abstimmung link`, `/abstimmung beenden` |
 | Wrapped | `/wrapped info`, `/wrapped vorschau`, `/wrapped tracking`, `/wrapped server` |
 | Hilfe und Vorschläge | `/faq answer`, `/suggest` |
@@ -531,6 +536,23 @@ Zum Testen einen separaten Server und einen eingeschränkten Key verwenden.
    Wiederherstellen werden die entfernten Detailtabellen übersprungen.
 
 ## Entwicklung und Tests
+
+### Feature-Request-CLI
+
+Das CLI liest Feature Requests samt Verlauf aus Supabase und kann Status,
+Priorität sowie einen Kommentar aktualisieren. Es lädt die lokale `.env` und
+benötigt dieselben Supabase-Variablen wie der Bot. Für Kommentare und
+Statuswechsel muss außerdem `MBL` oder `MBL_DISCORD_ID` gesetzt sein.
+
+~~~powershell
+python -m bot.tools.feature_requests list --status accepted
+python -m bot.tools.feature_requests show 42
+python -m bot.tools.feature_requests update 42 --status in_progress
+python -m bot.tools.feature_requests update 42 --status done --comment "Umgesetzt: ..."
+~~~
+
+Die lokale Codex-Fähigkeit `.codex/skills/feature-requests` beschreibt, wie
+Requests geprüft, umgesetzt und anschließend im Board dokumentiert werden.
 
 ~~~text
 bot/

@@ -46,6 +46,7 @@ FEATURE_COGS = [
     "bot.features.time.cog",
     "bot.features.spieleabend.cog",
     "bot.features.media.cog",
+    "bot.features.editable_messages.cog",
     "bot.features.events.cog",
     "bot.features.welcomer.cog",
     "bot.features.rollen.cog",
