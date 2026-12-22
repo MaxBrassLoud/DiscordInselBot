@@ -1998,3 +1998,9 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
   .app-body .server-spotlight, .app-body .next-event-card, .app-body .activity-card, .app-body .attention-card { min-height: 0; }
   .app-body .server-spotlight, .app-body .next-event-card { padding: 18px; }
 }
+@media (max-width: 760px) {
+  .dash-body .moderation-table tbody td { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .dash-body .moderation-table tbody td::before { content: attr(data-label); flex: 0 0 104px; color: var(--muted-text); font-size: .64rem; font-weight: 700; }
+  .dash-body .moderation-table tbody td:nth-child(2) { font-size: .8rem; }
+  .dash-body .moderation-table tbody td:last-child .mono { text-align: right; }
+}
