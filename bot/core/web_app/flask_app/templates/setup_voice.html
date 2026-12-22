@@ -177,7 +177,7 @@
 
       <div class="field">
         <label>📁 Kategorie (optional)</label>
-        <select id="cfg_category">
+        <select id="cfg_category" onchange="fillPositionOptions()">
           <option value="">(Server-Root – keine Kategorie)</option>
         </select>
         <div class="field-hint">Neue Kanäle werden in dieser Kategorie erstellt.</div>
@@ -187,6 +187,12 @@
         <label>🎙️ Name des Erstell-Kanals</label>
         <input type="text" id="cfg_channel_name" value="➕  Kanal erstellen" maxlength="100" placeholder="➕  Kanal erstellen">
         <div class="field-hint">Dieser Voice-Kanal triggert die automatische Erstellung.</div>
+      </div>
+
+      <div class="field">
+        <label>↕️ Position persönlicher Kanäle</label>
+        <select id="cfg_position_after"></select>
+        <div class="field-hint">Neue persönliche Kanäle werden direkt nach diesem Kanal einsortiert. Standard: direkt nach „Kanal erstellen“.</div>
       </div>
 
       <div class="field">
@@ -270,6 +276,7 @@
 const SERVER_ID = {{ server_id | tojson }};
 let _channels = [];
 let _roles    = [];
+let _creatorChannelId = null;
 let _creatorRoleIds = [];
 let _allowedRoleIds = [];
 let _hasConfig = false;
@@ -277,7 +284,8 @@ let _hasConfig = false;
 // ── Init ───────────────────────────────────────────────────────────────────
 async function init() {
   if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  await Promise.all([loadChannelsAndRoles(), loadConfig(), checkPermissions()]);
+  await loadChannelsAndRoles();
+  await Promise.all([loadConfig(), checkPermissions()]);
   loadActiveVcs();
 }
 
@@ -322,10 +330,24 @@ function fillSelects() {
     '<option value="">(Server-Root – keine Kategorie)</option>' +
     cats.map(c => `<option value="${esc(c.id)}">📁 ${esc(c.name)}</option>`).join('');
 
+  fillPositionOptions();
+
   document.getElementById('creatorRoleAdd').innerHTML =
     `<option value="">+ Erstell-Rolle hinzufügen...</option>${roleOpts}`;
   document.getElementById('allowedRoleAdd').innerHTML =
     `<option value="">+ Panel-Rolle hinzufügen...</option>${roleOpts}`;
+}
+
+function fillPositionOptions() {
+  const categoryId = document.getElementById('cfg_category').value || null;
+  const current = document.getElementById('cfg_position_after').value;
+  const voiceChannels = _channels
+    .filter(c => c.type === 2 && (c.parent_id || null) === categoryId && String(c.id) !== String(_creatorChannelId))
+    .sort((a, b) => (a.position || 0) - (b.position || 0));
+  const select = document.getElementById('cfg_position_after');
+  select.innerHTML = '<option value="">Direkt nach „Kanal erstellen“</option>' +
+    voiceChannels.map(c => `<option value="${esc(c.id)}">Nach ${esc(c.name)}</option>`).join('');
+  if ([...select.options].some(option => option.value === current)) select.value = current;
 }
 
 function setSelectValue(id, val) {
@@ -351,7 +373,12 @@ async function loadConfig() {
     if (d.config) {
       _hasConfig = true;
       const c = d.config;
-      setSelectValue('cfg_category', c.category_id);
+      _creatorChannelId = c.channel_id || null;
+      if (c.category_id) document.getElementById('cfg_category').value = c.category_id;
+      fillPositionOptions();
+      if (c.position_after_channel_id) {
+        document.getElementById('cfg_position_after').value = c.position_after_channel_id;
+      }
       if (c.channel_name) document.getElementById('cfg_channel_name').value = c.channel_name;
       if (c.empty_timeout != null) document.getElementById('cfg_timeout').value = c.empty_timeout;
 
@@ -368,6 +395,7 @@ async function loadConfig() {
       document.getElementById('statusRows').innerHTML = [
         ['📁 Kategorie',       c.category_id ? `<span class="status-value ok">#ID ${c.category_id}</span>` : '<span class="status-value warn">Nicht gesetzt</span>'],
         ['🎙️ Erstell-Kanal',   c.channel_id  ? `<span class="status-value ok">Aktiv (#ID ${c.channel_id})</span>` : '<span class="status-value warn">Noch nicht erstellt</span>'],
+        ['↕️ Einordnung nach', c.position_after_channel_id ? `<span class="status-value">#ID ${c.position_after_channel_id}</span>` : '<span class="status-value">Erstell-Kanal</span>'],
         ['⏱️ Timeout',         `<span class="status-value">${c.empty_timeout || 30}s</span>`],
         ['🎙️ Erstell-Rollen', `<span class="status-value">${_creatorRoleIds.length ? _creatorRoleIds.length + ' Rolle(n)' : 'Jeder'}</span>`],
         ['🔑 Panel-Rollen',   `<span class="status-value">${_allowedRoleIds.length ? _allowedRoleIds.length + ' Rolle(n)' : 'Keine'}</span>`],
@@ -434,6 +462,7 @@ async function saveConfig() {
 
   const body = {
     category_id:       document.getElementById('cfg_category').value || null,
+    position_after_channel_id: document.getElementById('cfg_position_after').value || null,
     channel_name:      channelName,
     empty_timeout:     timeout,
     creator_role_ids:  _creatorRoleIds,

@@ -1425,6 +1425,30 @@ async def _create_voice_channels(
         logger.error(f"[voice] Kanal-Erstellung fehlgeschlagen für {member}")
         return
 
+    # Insert personal channels after the configured voice-channel anchor.
+    # By default, the anchor is the creator channel.
+    creator_channel_id = cfg.get("channel_id")
+    position_after_channel_id = cfg.get("position_after_channel_id") or creator_channel_id
+    position_channel = (
+        guild.get_channel(int(position_after_channel_id))
+        if position_after_channel_id else None
+    )
+    if not position_channel or position_channel.category_id != main_ch.category_id:
+        position_channel = (
+            guild.get_channel(int(creator_channel_id))
+            if creator_channel_id else None
+        )
+    if position_channel and position_channel.category_id == main_ch.category_id:
+        try:
+            await main_ch.edit(
+                position=position_channel.position + 1,
+                reason="Voice Creator – persönlichen Kanal unter dem Erstell-Kanal einsortieren",
+            )
+        except discord.HTTPException as e:
+            logger.warning(
+                f"[voice] Kanalposition konnte nicht angepasst werden für {member}: {e}"
+            )
+
     if member.voice:
         try:
             await member.move_to(main_ch)
@@ -1496,6 +1520,10 @@ class VoiceSetupView(discord.ui.View):
         self.bot            = bot
         cfg = _get_config(self.guild_id) or {}
         self.category_id:   str | None = str(cfg["category_id"]) if cfg.get("category_id") else None
+        self.position_after_channel_id: str | None = (
+            str(cfg["position_after_channel_id"])
+            if cfg.get("position_after_channel_id") else None
+        )
         self.channel_name:  str        = cfg.get("channel_name") or "➕  Kanal erstellen"
         self.empty_timeout: int        = int(cfg.get("empty_timeout") or 30)
         self.allowed_roles: list[str]  = _parse_role_ids(cfg.get("allowed_role_ids", ""))
@@ -1514,6 +1542,11 @@ class VoiceSetupView(discord.ui.View):
             color=discord.Color.blurple(),
         )
         e.add_field(name="📁 Kategorie", value=f"<#{self.category_id}>" if self.category_id else "*Server-Root*", inline=True)
+        position_label = (
+            f"direkt nach <#{self.position_after_channel_id}>"
+            if self.position_after_channel_id else "direkt nach dem Erstell-Kanal"
+        )
+        e.add_field(name="↕️ Position persönlicher Kanäle", value=position_label, inline=False)
         e.add_field(name="🎙️ Kanal-Name", value=f"`{self.channel_name}`", inline=True)
         e.add_field(name="⏱️ Timeout", value=f"{self.empty_timeout}s", inline=True)
         e.add_field(
@@ -1539,25 +1572,33 @@ class VoiceSetupView(discord.ui.View):
         cat_sel.callback = self._cb_category
         self.add_item(cat_sel)
 
+        position_sel = discord.ui.ChannelSelect(
+            placeholder="↕️ Persönliche Kanäle nach Voice-Kanal einsortieren (leer = nach Erstell-Kanal)",
+            min_values=0, max_values=1,
+            channel_types=[discord.ChannelType.voice], row=1,
+        )
+        position_sel.callback = self._cb_position
+        self.add_item(position_sel)
+
         creator_sel = discord.ui.RoleSelect(
             placeholder="🎙️ Erstell-Rollen (leer = jeder)",
-            min_values=0, max_values=10, row=1,
+            min_values=0, max_values=10, row=2,
         )
         creator_sel.callback = self._cb_creator_roles
         self.add_item(creator_sel)
 
         role_sel = discord.ui.RoleSelect(
             placeholder="🔑 Team-Rollen: direkter Zugang + Panel",
-            min_values=0, max_values=10, row=2,
+            min_values=0, max_values=10, row=3,
         )
         role_sel.callback = self._cb_roles
         self.add_item(role_sel)
 
-        btn_name = discord.ui.Button(label="✏️ Kanal-Namen ändern", style=discord.ButtonStyle.secondary, row=3)
+        btn_name = discord.ui.Button(label="✏️ Kanal-Namen ändern", style=discord.ButtonStyle.secondary, row=4)
         btn_name.callback = self._cb_name
         self.add_item(btn_name)
 
-        btn_timeout = discord.ui.Button(label=f"⏱️ Timeout: {self.empty_timeout}s", style=discord.ButtonStyle.secondary, row=3)
+        btn_timeout = discord.ui.Button(label=f"⏱️ Timeout: {self.empty_timeout}s", style=discord.ButtonStyle.secondary, row=4)
         btn_timeout.callback = self._cb_timeout
         self.add_item(btn_timeout)
 
@@ -1567,8 +1608,16 @@ class VoiceSetupView(discord.ui.View):
 
     async def _cb_category(self, interaction: discord.Interaction):
         vals = interaction.data.get("values", [])
-        self.category_id = vals[0] if vals else None
+        selected_category = vals[0] if vals else None
+        if selected_category != self.category_id:
+            self.position_after_channel_id = None
+        self.category_id = selected_category
         self._rebuild()
+        await interaction.response.edit_message(embed=self._build_embed(), view=self)
+
+    async def _cb_position(self, interaction: discord.Interaction):
+        vals = interaction.data.get("values", [])
+        self.position_after_channel_id = vals[0] if vals else None
         await interaction.response.edit_message(embed=self._build_embed(), view=self)
 
     async def _cb_creator_roles(self, interaction: discord.Interaction):
@@ -1590,6 +1639,20 @@ class VoiceSetupView(discord.ui.View):
         try:
             guild    = interaction.guild
             category = guild.get_channel(int(self.category_id)) if self.category_id else None
+
+            position_after = (
+                guild.get_channel(int(self.position_after_channel_id))
+                if self.position_after_channel_id else None
+            )
+            if self.position_after_channel_id and (
+                not position_after
+                or position_after.category_id != (category.id if category else None)
+            ):
+                await interaction.followup.send(
+                    "❌ Der ausgewählte Einordnungskanal muss in derselben Kategorie liegen.",
+                    ephemeral=True,
+                )
+                return
 
             me_perms = guild.me.guild_permissions
             missing = []
@@ -1629,6 +1692,9 @@ class VoiceSetupView(discord.ui.View):
 
             _save_config(str(guild.id), {
                 "category_id":      str(self.category_id) if self.category_id else None,
+                "position_after_channel_id": (
+                    str(self.position_after_channel_id) if self.position_after_channel_id else None
+                ),
                 "channel_id":       str(creator_ch.id),
                 "channel_name":     self.channel_name,
                 "empty_timeout":    self.empty_timeout,

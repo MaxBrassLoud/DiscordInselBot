@@ -2,6 +2,7 @@ create table public.voice_creator_config (
   id bigserial not null,
   server_id text not null,
   category_id text null,
+  position_after_channel_id text null,
   channel_id text not null,
   channel_name text not null default 'Kanal erstellen'::text,
   empty_timeout integer not null default 30,

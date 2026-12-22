@@ -85,6 +85,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             body = request.get_json() or {}
 
             category_id      = body.get("category_id") or None
+            position_after_channel_id = body.get("position_after_channel_id") or None
             channel_name     = body.get("channel_name", "➕  Kanal erstellen").strip() or "➕  Kanal erstellen"
             empty_timeout    = max(10, int(body.get("empty_timeout", 30)))
             creator_role_ids = body.get("creator_role_ids", [])
@@ -171,6 +172,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             data = {
                 "server_id":       server_id,
                 "category_id":     category_id,
+                "position_after_channel_id": position_after_channel_id,
                 "channel_id":      new_channel_id,
                 "channel_name":    channel_name,
                 "empty_timeout":   empty_timeout,
