@@ -59,6 +59,13 @@ def split_interval_by_local_day(
 
 
 @dataclass(frozen=True)
+class DayActivity:
+    activity_date: str
+    messages: int
+    voice_seconds: int
+
+
+@dataclass(frozen=True)
 class YearSummary:
     year: int
     active_days: int
@@ -75,6 +82,7 @@ class YearSummary:
     voice_seconds: int
     stream_seconds: int
     video_seconds: int
+    daily_activity: tuple[DayActivity, ...]
 
 
 def build_year_summary(year: int, daily_rows: Iterable[Mapping[str, object]]) -> YearSummary:
@@ -100,4 +108,13 @@ def build_year_summary(year: int, daily_rows: Iterable[Mapping[str, object]]) ->
         voice_seconds=total("voice_seconds"),
         stream_seconds=total("stream_seconds"),
         video_seconds=total("video_seconds"),
+        daily_activity=tuple(
+            DayActivity(
+                activity_date=str(row["activity_date"]),
+                messages=int(row.get("messages") or 0),
+                voice_seconds=int(row.get("voice_seconds") or 0),
+            )
+            for row in sorted(daily, key=lambda item: str(item.get("activity_date") or ""))
+            if row.get("activity_date")
+        ),
     )

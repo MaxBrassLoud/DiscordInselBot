@@ -59,8 +59,25 @@
       <div id="wrappedMetrics" class="wrapped-metrics"></div>
       <section class="wrapped-chart-panel">
         <h2>Aktivität im Jahresverlauf</h2>
-        <p>Nachrichten pro Monat</p>
+        <p>Nachrichten pro Monat für den gesamten Klan.</p>
         <div id="wrappedChart" class="wrapped-chart"></div>
+      </section>
+      <section class="wrapped-chart-panel">
+        <h2>Tagesübersicht</h2>
+        <p>Nachrichten oder Voice-Zeit pro Tag. Nur Admins und MBL können diese Übersicht öffnen.</p>
+        <div class="wrapped-filters">
+          <label>Ansicht
+            <select id="wrappedPerson"><option value="">Gesamter Klan</option></select>
+          </label>
+          <label>Wert
+            <select id="wrappedDailyMetric">
+              <option value="messages">Nachrichten</option>
+              <option value="voice_seconds">Voice-Zeit (Stunden)</option>
+            </select>
+          </label>
+        </div>
+        <p id="wrappedDailyCaption">Tageswerte werden geladen …</p>
+        <div id="wrappedDailyChart" class="wrapped-daily-chart" role="img" aria-label="Tägliche Wrapped-Aktivität"></div>
       </section>
     </div>
   </main>

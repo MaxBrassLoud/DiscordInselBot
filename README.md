@@ -510,10 +510,13 @@ Zum Testen einen separaten Server und einen eingeschränkten Key verwenden.
   Nachrichten- und Sprachinhalte werden nicht gespeichert. `/wrapped tracking`
   deaktiviert auf Wunsch die persönliche Erfassung und löscht bisherige
   persönliche Wrapped-Aggregate des Servers. Bereits gebildete Serversummen
-  bleiben erhalten. `/wrapped server` pausiert die neue Erfassung serverweit.
+  bleiben erhalten. Das persönliche Wrapped zeigt zusätzlich die zehn
+  aktivsten Tage mit Nachrichtenanzahl und Voice-Zeit. `/wrapped server`
+  pausiert die neue Erfassung serverweit.
 - Im Dashboard zeigt **Nutzer → Insel Wrapped** die persönlichen Jahreswerte
   auf Servern mit entsprechender Berechtigung. Der Reiter **Wrapped** zeigt
-  Web-Administratoren die Serverstatistik. Mit **Wrapped für alle starten**
+  Web-Administratoren und MBL die Serverstatistik samt Tagesgrafik für den
+  gesamten Klan oder eine einzelne Person. Mit **Wrapped für alle starten**
   wird das gewählte Jahr für den Server freigegeben. Mitglieder können ihren
   interaktiven, privaten Rückblick mit `/wrapped start` öffnen. Die Werte
   werden beim Öffnen neu berechnet. Es werden keine Direktnachrichten versendet.
