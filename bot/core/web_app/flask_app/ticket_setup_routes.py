@@ -32,6 +32,38 @@ def _user_is_server_admin(user: dict, server_id: str) -> bool:
     return server_id in server_roles
 
 
+def _discord_admin_on_server(user: dict, server_id: str, bot_get_func, cached_guild_func, is_mbl_func=None) -> bool:
+    """Check the user's live Discord Administrator permission for a guild."""
+    if (is_mbl_func or _is_mbl_user)(user):
+        return True
+    uid = user.get("id", "")
+    if not uid:
+        return False
+    try:
+        if cached_guild_func(server_id) is None:
+            log.debug("[setup] Bot ist nicht auf Server %s", server_id)
+            return False
+        member = bot_get_func(f"/guilds/{server_id}/members/{uid}")
+        if not member:
+            log.debug("[setup] User %s nicht auf Server %s gefunden", uid, server_id)
+            return False
+        member_role_ids = {str(role_id) for role_id in (member.get("roles") or [])}
+        guild_roles = bot_get_func(f"/guilds/{server_id}/roles")
+        if not guild_roles:
+            log.debug("[setup] Keine Rollen für Server %s geladen", server_id)
+            return False
+        for role in guild_roles:
+            role_id = str(role.get("id", ""))
+            if role_id == server_id or role_id in member_role_ids:
+                if int(role.get("permissions", 0)) & 0x8:
+                    return True
+        log.debug("[setup] User %s ist kein Admin auf Server %s", uid, server_id)
+        return False
+    except Exception as error:
+        log.error("[setup] Fehler bei Admin-Prüfung für Server %s: %s", server_id, error)
+        return False
+
+
 def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_server_access(user: dict, server_id: str) -> bool:
@@ -41,37 +73,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         return server_id in server_roles
 
     def _user_is_admin_on_server(user: dict, server_id: str, bot_get_func) -> bool:
-        if _is_mbl(user):
-            return True
-        uid = user.get("id", "")
-        if not uid:
-            return False
-        try:
-            # Zuerst prüfen ob der Bot auf dem Server ist
-            guild = _cached_guild(server_id)
-            if guild is None:
-                log.debug(f"[setup] Bot ist nicht auf Server {server_id}")
-                return False
-            member = bot_get_func(f"/guilds/{server_id}/members/{uid}")
-            if not member:
-                log.debug(f"[setup] User {uid} nicht auf Server {server_id} gefunden")
-                return False
-            member_role_ids = set(str(r) for r in (member.get("roles") or []))
-            guild_roles = bot_get_func(f"/guilds/{server_id}/roles")
-            if not guild_roles:
-                log.debug(f"[setup] Keine Rollen für Server {server_id} geladen")
-                return False
-            for role in guild_roles:
-                role_id = str(role.get("id", ""))
-                if role_id == server_id or role_id in member_role_ids:
-                    perms = int(role.get("permissions", 0))
-                    if perms & 0x8:
-                        return True
-            log.debug(f"[setup] User {uid} ist kein Admin auf Server {server_id}")
-            return False
-        except Exception as e:
-            log.error(f"[setup] Fehler bei Admin-Prüfung für Server {server_id}: {e}")
-            return False
+        return _discord_admin_on_server(user, server_id, bot_get_func, _cached_guild, _is_mbl)
 
     # ── GET /dashboard/setup ─────────────────────────────────────────────────
     @app.route("/dashboard/setup")

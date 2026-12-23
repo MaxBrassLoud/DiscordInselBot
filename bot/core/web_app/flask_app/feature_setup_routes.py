@@ -25,8 +25,8 @@ def _is_mbl_user(user: dict) -> bool:
 def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_server_access(user: dict, server_id: str) -> bool:
-        from .ticket_setup_routes import _user_is_admin_on_server
-        return _user_is_admin_on_server(user, server_id, _bot_get)
+        from .ticket_setup_routes import _discord_admin_on_server
+        return _discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl)
 
     def _get_settings(sb, guild_id: str) -> dict:
         row = sb.table("settings").select("*").eq("guild_id", guild_id).execute()
