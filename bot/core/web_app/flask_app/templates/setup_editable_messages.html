@@ -15,6 +15,13 @@
     .message-editor .message-list { display:grid; gap:8px; margin-top:14px; }
     .message-editor .saved-message { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--r); background:var(--bg-card); }
     .message-editor .saved-message small { display:block; color:var(--text3); margin-top:3px; }
+    .message-module { border:1px solid var(--border); border-radius:var(--r); padding:16px; margin:16px 0; min-width:0; }
+    .module-actions,.module-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .module-actions strong { margin-right:auto; }
+    .module-toolbar select { flex:1; min-width:180px; width:auto; }
+    .message-editor .module-inline { display:flex; gap:8px; align-items:center; text-transform:none; letter-spacing:normal; }
+    .message-editor .module-inline input { width:auto; }
+    #moduleCount { color:var(--text3); font-size:.8rem; }
     #messageNotice { min-height:1.4em; color:var(--text3); }
     @media(max-width:680px) { .message-editor .editor-grid { grid-template-columns:1fr; gap:0; } }
   </style>
@@ -33,6 +40,16 @@
           <div class="editor-grid"><div class="field"><label for="channelId">Zielkanal</label><select id="channelId" required><option value="">Zuerst Server laden</option></select></div><div class="field"><label for="embedColor">Embed-Farbe</label><input id="embedColor" type="color" value="#3498db"></div></div>
           <div class="field"><label for="embedTitle">Titel</label><input id="embedTitle" maxlength="256" placeholder="Optionaler Titel"></div>
           <div class="field"><label for="embedDescription">Beschreibung</label><textarea id="embedDescription" maxlength="4000" placeholder="Nachrichtentext"></textarea></div>
+          <section aria-labelledby="moduleHeading">
+            <h2 id="moduleHeading">Module <small id="moduleCount">0 / 25</small></h2>
+            <p>Freitext, Koordinaten, Fortschritt und Listen lassen sich beliebig kombinieren.</p>
+            <div class="module-toolbar">
+              <label for="moduleType">Modultyp</label>
+              <select id="moduleType"><option value="text">Freitext</option><option value="coordinates">Minecraft-Koordinaten</option><option value="progress">Fortschrittsbalken</option><option value="checklist">Material- / Aufgabenliste</option></select>
+              <button class="button button-secondary" id="addModule" type="button">Modul hinzufügen</button>
+            </div>
+            <div id="moduleList"></div>
+          </section>
           <button class="button button-primary" type="submit">Nachricht senden</button> <button class="button button-secondary" id="cancelEdit" type="button" hidden>Neue Nachricht</button>
         </form>
         <p id="messageNotice" role="status" aria-live="polite"></p>
@@ -42,29 +59,6 @@
   </main>
 </div>
 
-<script>
-const $ = id => document.getElementById(id);
-let loadedGuild = '';
-async function loadMessages() {
-  const guild = $('guildId').value.trim();
-  if (!/^\d{5,25}$/.test(guild)) { $('messageNotice').textContent = 'Bitte eine gültige Server-ID eingeben.'; return; }
-  $('messageNotice').textContent = 'Lade Server und Nachrichten …';
-  try {
-    const response = await fetch(`/api/setup/editable-messages/${encodeURIComponent(guild)}`);
-    const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Laden fehlgeschlagen.');
-    loadedGuild = guild;
-    $('channelId').innerHTML = '<option value="">Kanal auswählen …</option>' + data.channels.map(c => `<option value="${c.id}">#${escapeHtml(c.name)}</option>`).join('');
-    $('messageList').innerHTML = data.messages.length ? data.messages.map(m => `<div class="saved-message"><span><strong>${escapeHtml(m.embed_data?.title || 'Ohne Titel')}</strong><small>ID ${m.id} · Kanal ${m.channel_id}</small></span><button class="button button-secondary" type="button" data-edit="${m.id}">Bearbeiten</button></div>`).join('') : '<p>Noch keine Nachrichten gespeichert.</p>';
-    $('messageList').querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editMessage(data.messages.find(m => String(m.id) === button.dataset.edit))));
-    $('messageNotice').textContent = '';
-  } catch (error) { $('messageNotice').textContent = error.message; }
-}
-function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-function editMessage(message) { $('recordId').value = message.id; $('channelId').value = message.channel_id; $('embedTitle').value = message.embed_data?.title || ''; $('embedDescription').value = message.embed_data?.description || ''; $('embedColor').value = '#' + Number(message.embed_data?.color || 0x3498db).toString(16).padStart(6,'0'); $('messageForm').querySelector('[type=submit]').textContent = 'Änderungen speichern'; $('cancelEdit').hidden = false; }
-$('loadMessages').addEventListener('click', loadMessages);
-$('cancelEdit').addEventListener('click', () => { $('messageForm').reset(); $('recordId').value = ''; $('embedColor').value = '#3498db'; $('messageForm').querySelector('[type=submit]').textContent = 'Nachricht senden'; $('cancelEdit').hidden = true; });
-$('messageForm').addEventListener('submit', async event => { event.preventDefault(); if (!loadedGuild) return; $('messageNotice').textContent = 'Speichere Nachricht …'; const color = parseInt($('embedColor').value.slice(1),16); const payload = {id:$('recordId').value || null, channel_id:$('channelId').value, title:$('embedTitle').value, description:$('embedDescription').value, color}; try { const response=await fetch(`/api/setup/editable-messages/${encodeURIComponent(loadedGuild)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Speichern fehlgeschlagen.'); $('messageNotice').textContent=`Nachricht ${data.id} wurde in Discord gespeichert.`; $('cancelEdit').click(); await loadMessages(); } catch(error) {$('messageNotice').textContent=error.message;} });
-if ($('guildId').value) loadMessages();
-</script>
+<script src="{{ url_for('static', filename='js/editable-messages.js') }}" defer></script>
 </body>
 </html>

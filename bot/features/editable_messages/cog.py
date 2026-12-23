@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.features.editable_messages.content import build_segment
 from bot.core.supabase_client import get_service_supabase
 from bot.utils.logger import get_logger
 
@@ -174,55 +175,21 @@ class SegmentModal(discord.ui.Modal):
             await interaction.response.send_message("❌ Die Segmentüberschrift darf nicht leer sein.", ephemeral=True)
             return
 
-        segment = {"type": self.segment_type, "name": name, "inline": False}
+        raw = {"type": self.segment_type, "name": name,
+               "inline": self.editor.data["segments"][self.index].get("inline", False) if self.index is not None else False}
         if self.segment_type == "coordinates":
-            x = self.x_input.value.strip()
-            y = self.y_input.value.strip()
-            z = self.z_input.value.strip()
-            dimension = self.dimension_input.value.strip()
-            if not all((x, y, z, dimension)):
-                await interaction.response.send_message("❌ Koordinaten und Dimension dürfen nicht leer sein.", ephemeral=True)
-                return
-            segment.update({"x": x, "y": y, "z": z, "dimension": dimension})
-            segment["value"] = f"📍 X: **{x}** · Y: **{y}** · Z: **{z}**\n🌍 **Dimension:** {dimension}"
+            raw.update(x=self.x_input.value, y=self.y_input.value, z=self.z_input.value,
+                       dimension=self.dimension_input.value)
         elif self.segment_type == "progress":
-            try:
-                current = int(self.current_input.value.strip())
-                target = int(self.target_input.value.strip())
-                if current < 0 or target <= 0:
-                    raise ValueError
-            except ValueError:
-                await interaction.response.send_message("❌ Fortschritt und Ziel müssen gültige Zahlen sein; das Ziel muss größer als 0 sein.", ephemeral=True)
-                return
-            unit = self.unit_input.value.strip()
-            percent = round(current / target * 100)
-            filled = min(10, max(0, round(current / target * 10)))
-            bar = "█" * filled + "░" * (10 - filled)
-            suffix = f" {unit}" if unit else ""
-            segment.update({"current": current, "target": target, "unit": unit})
-            segment["value"] = f"`{bar}` **{percent}%**\n{current:,} / {target:,}{suffix}"
+            raw.update(current=self.current_input.value, target=self.target_input.value, unit=self.unit_input.value)
+        elif self.segment_type == "checklist":
+            raw["items_text"] = self.value_input.value
         else:
-            value = self.value_input.value.strip()
-            if not value:
-                await interaction.response.send_message("❌ Der Segmentinhalt darf nicht leer sein.", ephemeral=True)
-                return
-            if self.segment_type == "checklist":
-                lines = [line.strip() for line in value.splitlines() if line.strip()]
-                if not lines:
-                    await interaction.response.send_message("❌ Füge mindestens ein Material oder eine Aufgabe hinzu.", ephemeral=True)
-                    return
-                segment["items_text"] = "\n".join(lines)
-                segment["value"] = "\n".join(
-                    line if line.startswith(("⬜", "✅", "☑️", "❌")) else f"⬜ {line}"
-                    for line in lines
-                )
-            else:
-                segment["value"] = value
-
-        if len(segment["value"]) > 1024:
-            await interaction.response.send_message(
-                "❌ Ein Segment darf höchstens 1.024 Zeichen enthalten.", ephemeral=True,
-            )
+            raw["value"] = self.value_input.value
+        try:
+            segment = build_segment(raw)
+        except ValueError as exc:
+            await interaction.response.send_message(str(exc), ephemeral=True)
             return
 
         if self.index is None:

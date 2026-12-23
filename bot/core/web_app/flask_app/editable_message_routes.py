@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import TimeoutError as FutureTimeout
+from datetime import datetime, timezone
 
 import discord
 from flask import jsonify, render_template, request, session
 
 from bot.core.supabase_client import get_service_supabase
-from bot.features.editable_messages.cog import EMBED_COLORS, _build_embed
+from bot.features.editable_messages.cog import _build_embed
+from bot.features.editable_messages.content import build_message
 
 
 def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_get, cached_guild):
@@ -42,16 +44,31 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
         user = session["user"]
         if not can_access(user, guild_id):
             return jsonify({"error": "Kein Zugriff"}), 403
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "Ungültige Nachrichtendaten."}), 400
         channel_id = str(body.get("channel_id", ""))
-        title = str(body.get("title", "")).strip()
-        description = str(body.get("description", "")).strip()
-        color = body.get("color", EMBED_COLORS["Blau"])
         record_id = body.get("id")
-        if (not channel_id.isdigit() or len(title) > 256 or len(description) > 4000
-                or not isinstance(color, int) or color < 0 or color > 0xFFFFFF
-                or not (title or description) or len(title) + len(description) > 6000):
-            return jsonify({"error": "Bitte Titel oder Beschreibung sowie einen gültigen Kanal angeben."}), 400
+        if not channel_id.isdigit():
+            return jsonify({"error": "Bitte einen gültigen Kanal auswählen."}), 400
+        if record_id is not None:
+            if isinstance(record_id, bool) or not str(record_id).isdigit() or not 0 < int(record_id) <= 9223372036854775807:
+                return jsonify({"error": "Ungültige Nachrichten-ID."}), 400
+            record_id = int(record_id)
+        record = None
+        if record_id:
+            rows = (get_service_supabase().table("editable_messages")
+                    .select("id,channel_id,message_id,embed_data")
+                    .eq("guild_id", guild_id).eq("id", record_id).limit(1).execute().data or [])
+            if not rows:
+                return jsonify({"error": "Nachricht nicht gefunden."}), 404
+            record = rows[0]
+        # Older clients omit segments: keep existing modules instead of deleting them.
+        previous_segments = (record.get("embed_data") or {}).get("segments", []) if record else []
+        try:
+            data = build_message(body, body.get("segments", previous_segments), record_id)
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
         bot = get_bot()
         guild = bot.get_guild(int(guild_id)) if bot and guild_id.isdigit() else None
         if not bot or not bot.is_ready() or not bot.loop.is_running() or not guild:
@@ -61,14 +78,9 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
             return jsonify({"error": "Der Zielkanal ist nicht verfügbar."}), 400
 
         async def send_or_edit():
-            data = {"title": title, "description": description, "color": color, "segments": []}
             sb = get_service_supabase()
             if record_id:
-                rows = (sb.table("editable_messages").select("id,channel_id,message_id")
-                        .eq("guild_id", guild_id).eq("id", record_id).limit(1).execute().data or [])
-                if not rows:
-                    raise ValueError("Nachricht nicht gefunden")
-                row = rows[0]
+                row = record
                 old_channel = guild.get_channel(int(row["channel_id"]))
                 if not isinstance(old_channel, discord.TextChannel):
                     raise ValueError("Bisheriger Kanal nicht verfügbar")
@@ -81,7 +93,8 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
                     message = await channel.send(embed=_build_embed(data, int(record_id)), allowed_mentions=discord.AllowedMentions.none())
                 try:
                     sb.table("editable_messages").update({"channel_id": str(channel.id), "message_id": str(message.id),
-                        "embed_data": data, "updated_by": str(user.get("id", ""))}).eq("guild_id", guild_id).eq("id", record_id).execute()
+                        "embed_data": data, "updated_by": str(user.get("id", "")),
+                        "updated_at": datetime.now(timezone.utc).isoformat()}).eq("guild_id", guild_id).eq("id", record_id).execute()
                 except Exception:
                     if old_channel.id != channel.id:
                         await message.delete()
