@@ -42,38 +42,41 @@
     .account-item-name { font-weight:600; color:var(--text); flex:1; }
     .account-item-platform { font-size:0.72rem; color:var(--text3); padding:2px 6px; background:var(--bg-card); border-radius:4px; }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">📺 Stream-Benachrichtigungen</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Stream-Benachrichtigungen</div>
     <div class="panel-sub">Der Schalter pausiert öffentliche Alerts. Die Live-Erkennung und Rollen bleiben zuverlässig synchron.</div>
 
     <div class="toggle-row">
-      <div><div class="toggle-label">📺 Benachrichtigungen aktiviert</div><div class="toggle-sub">Stream-Alerts werden gesendet</div></div>
-      <label class="toggle-switch"><input type="checkbox" id="cfg_enabled" checked><span class="toggle-slider"></span></label>
+      <div><div class="toggle-label" id="cfg_enabled-label">📺 Benachrichtigungen aktiviert</div><div class="toggle-sub">Stream-Alerts werden gesendet</div></div>
+      <label class="toggle-switch"><input type="checkbox" id="cfg_enabled" aria-labelledby="cfg_enabled-label" checked><span class="toggle-slider"></span></label>
     </div>
 
     <div class="field" style="margin-top:16px;">
-      <label>📢 Fallback-Kanal</label>
+      <label for="cfg_channel">📢 Fallback-Kanal</label>
       <select id="cfg_channel"><option value="">Lade Kanäle...</option></select>
       <div class="field-hint">Hier werden Benachrichtigungen gesendet (wenn kein Kanal pro Account gesetzt).</div>
     </div>
 
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveConfig()">💾 Einstellungen speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)">💾 Einstellungen speichern</button>
     </div>
   </div>
 
@@ -84,7 +87,7 @@
       <div style="color:var(--text3);font-size:0.83rem;">Lade...</div>
     </div>
     <div style="margin-top:12px;font-size:0.78rem;color:var(--text3);">
-      Accounts und Rollen verwaltest du mit <code style="background:var(--bg-surface);padding:1px 5px;border-radius:3px;color:var(--green);font-size:0.76rem;">/streamalerts add</code> im Discord.
+      Accounts verknüpfst du mit <code style="background:var(--bg-surface);padding:1px 5px;border-radius:3px;color:var(--green);font-size:0.76rem;">/streamalerts add</code>. Die Rollen für Streamer, Live-Status und Pings wählst du in Discord mit <code>/streamalerts setup</code>.
     </div>
   </div>
 </div>
@@ -93,54 +96,42 @@
 const SERVER_ID = {{ server_id | tojson }};
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const cr = await fetch(`/api/setup/guild/${SERVER_ID}/channels`);
-    const cd = await cr.json();
-    const channels = (cd.channels || []).filter(c => c.type === 0);
-    document.getElementById('cfg_channel').innerHTML = '<option value="">📢 Kanal wählen...</option>' + channels.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
-    await loadConfig();
-  } catch(e) { toast('Fehler beim Laden', 'err'); console.error('init:', e); }
+  const cr = await fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`);
+  const cd = await cr.json();
+  const channels = (cd.channels || []).filter(c => c.type === 0);
+  document.getElementById('cfg_channel').innerHTML = '<option value="">📢 Kanal wählen...</option>' + channels.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
+  await loadConfig();
 }
 
-function setSelectValue(id, val) {
-  if (!val) return;
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const trySet = () => { sel.value = val; };
-  trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-}
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/streamnotifications/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-    if (d.config) {
-      setSelectValue('cfg_channel', d.config.channel_id);
-      if (d.config.enabled !== undefined) document.getElementById('cfg_enabled').checked = d.config.enabled !== false;
-    }
-    if (d.accounts && d.accounts.length) {
-      document.getElementById('accountList').innerHTML = d.accounts.map(a => {
-        const live = a.is_live ? '🔴 live' : '⚫ offline';
-        const mode = a.alert_enabled === false ? 'ohne Alert' : 'Alert';
-        const tracker = a.enabled === false ? 'pausiert' : 'aktiv';
-        const name = esc(a.account_name || a.account_id);
-        const link = safeExternalUrl(a.stream_url);
-        const recording = safeExternalUrl(a.recording_url);
-        const viewers = a.last_viewer_count === null || a.last_viewer_count === undefined ? '' : ` · 👥 ${esc(a.last_viewer_count)}`;
-        return `<div class="account-item">
-          <span class="account-item-platform">${a.platform === 'youtube' ? '📺 YT' : '💜 Twitch'}</span>
-          <span class="account-item-name">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:inherit;">${name}</a>` : name}<br><small style="color:var(--text3);">${live} · ${esc(mode)} · ${esc(tracker)} · ${esc(a.invitation_status || 'aktiv')}${viewers}</small>${recording ? `<br><a href="${esc(recording)}" target="_blank" rel="noopener noreferrer" style="font-size:.76rem;color:var(--green2);">▶ Aufzeichnung ansehen</a>` : ''}</span>
-        </div>`;
-      }).join('');
-    } else {
-      document.getElementById('accountList').innerHTML = '<div style="color:var(--text3);font-size:0.83rem;">Noch keine Accounts registriert.</div>';
-    }
-  } catch(e) { console.error('loadConfig:', e); }
+  const r = await fetchSetup(`/api/setup/streamnotifications/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+  if (d.config) {
+    selectSetupValue('cfg_channel', d.config.channel_id);
+    if (d.config.enabled !== undefined) document.getElementById('cfg_enabled').checked = d.config.enabled !== false;
+  }
+  if (d.accounts && d.accounts.length) {
+    document.getElementById('accountList').innerHTML = d.accounts.map(a => {
+      const live = a.is_live ? '🔴 live' : '⚫ offline';
+      const mode = a.alert_enabled === false ? 'ohne Alert' : 'Alert';
+      const tracker = a.enabled === false ? 'pausiert' : 'aktiv';
+      const name = esc(a.account_name || a.account_id);
+      const link = safeExternalUrl(a.stream_url);
+      const recording = safeExternalUrl(a.recording_url);
+      const viewers = a.last_viewer_count === null || a.last_viewer_count === undefined ? '' : ` · 👥 ${esc(a.last_viewer_count)}`;
+      return `<div class="account-item">
+        <span class="account-item-platform">${a.platform === 'youtube' ? '📺 YT' : '💜 Twitch'}</span>
+        <span class="account-item-name">${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer" style="color:inherit;">${name}</a>` : name}<br><small style="color:var(--text3);">${live} · ${esc(mode)} · ${esc(tracker)} · ${esc(a.invitation_status || 'aktiv')}${viewers}</small>${recording ? `<br><a href="${esc(recording)}" target="_blank" rel="noopener noreferrer" style="font-size:.76rem;color:var(--green2);">▶ Aufzeichnung ansehen</a>` : ''}</span>
+      </div>`;
+    }).join('');
+  } else {
+    document.getElementById('accountList').innerHTML = '<div style="color:var(--text3);font-size:0.83rem;">Noch keine Accounts registriert.</div>';
+  }
 }
 
 async function saveConfig() {
@@ -168,7 +159,7 @@ function toast(msg, type='ok') {
   t.innerHTML = `<span>${type==='ok'?'✅':'❌'}</span><span>${esc(msg)}</span>`;
   document.getElementById('toastContainer').appendChild(t); setTimeout(() => t.remove(), 3500);
 }
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

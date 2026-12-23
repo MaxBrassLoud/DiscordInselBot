@@ -90,14 +90,13 @@ class SetupWelcomerView(discord.ui.View):
         self.add_item(save_btn)
 
     def _build_embed(self) -> discord.Embed:
-        embed = discord.Embed(title="⚙️ Welcomer Setup", color=discord.Color.blurple())
-        embed.add_field(name="👋 Willkommens-Kanal",
-                        value=f"<#{self.welcome_channel_id}>" if self.welcome_channel_id else "*Nicht ausgewählt*", inline=True)
-        embed.add_field(name="📊 Willkommen", value="✅ AN" if self.welcome_enabled else "❌ AUS", inline=True)
-        embed.add_field(name="\u200b", value="\u200b", inline=True)
-        embed.add_field(name="🚪 Abschied-Kanal",
-                        value=f"<#{self.goodbye_channel_id}>" if self.goodbye_channel_id else "*Nicht ausgewählt*", inline=True)
-        embed.add_field(name="📊 Abschied", value="✅ AN" if self.goodbye_enabled else "❌ AUS", inline=True)
+        embed = discord.Embed(title="👋 Begrüßung und Abschied", description="Wähle die Zielkanäle und schalte die gewünschten Nachrichten ein.", color=discord.Color.green())
+        for label, channel, enabled in (
+            ("Willkommen", self.welcome_channel_id, self.welcome_enabled),
+            ("Abschied", self.goodbye_channel_id, self.goodbye_enabled),
+        ):
+            target = f"<#{channel}>" if channel else "Kanal auswählen"
+            embed.add_field(name=label, value=target if enabled else f"Aus · {target}", inline=False)
         return embed
 
     async def welcome_channel_callback(self, interaction: discord.Interaction):
@@ -119,9 +118,8 @@ class SetupWelcomerView(discord.ui.View):
             embed = self._build_embed()
             embed.color = discord.Color.green()
             embed.title = "✅ Welcomer gespeichert!"
-            for item in self.children:
-                item.disabled = True
-            await interaction.response.edit_message(embed=embed, view=self)
+            embed.description = None
+            await interaction.response.edit_message(embed=embed, view=None)
         except Exception as e:
             if interaction.response.is_done():
                 await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)

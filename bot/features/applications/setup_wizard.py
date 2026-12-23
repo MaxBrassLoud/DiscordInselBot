@@ -6,15 +6,13 @@ Schritt-für-Schritt Setup-Wizard für das Bewerbungs-System via Discord.
 
 from __future__ import annotations
 
-import os
 import discord
+from bot.features.setup_ui import add_dashboard_button, wizard_embed
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 
 logger = get_logger("applications.wizard")
 
-STEP_EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
-WEB_BASE_URL = os.getenv("WEB_BASE_URL", "http://localhost:5000")
 
 _DEFAULT_WELCOME = (
     "Willkommen {player}! Schreibe einen kurzen Text in dem du uns mitteilst "
@@ -33,37 +31,6 @@ _DEFAULT_ACCEPTANCE = "🎉 Herzlichen Glückwunsch {player}! Deine Bewerbung wu
 # ══════════════════════════════════════════════════════════════════════════════
 # SHARED HELPERS
 # ══════════════════════════════════════════════════════════════════════════════
-
-def _step_bar(current: int, total: int = 4) -> str:
-    parts = []
-    for i in range(1, total + 1):
-        if i < current:
-            parts.append("✅")
-        elif i == current:
-            parts.append(f"**{STEP_EMOJIS[i-1]}**")
-        else:
-            parts.append("⬜")
-    return " ".join(parts)
-
-
-def _build_embed(
-    step: int,
-    title: str,
-    description: str,
-    fields: list[tuple[str, str, bool]] | None = None,
-    color: discord.Color | None = None,
-) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"📋 Bewerbungs-Setup – Schritt {step}/4",
-        color=color or discord.Color.green(),
-    )
-    embed.add_field(name="Fortschritt", value=_step_bar(step), inline=False)
-    embed.add_field(name=f"{STEP_EMOJIS[step-1]} {title}", value=description, inline=False)
-    if fields:
-        for name, value, inline in fields:
-            embed.add_field(name=name, value=value, inline=inline)
-    embed.set_footer(text="Jederzeit neu konfigurieren mit /bewerbung_setup")
-    return embed
 
 
 async def _save_config(guild_id: str, state: dict):
@@ -137,18 +104,12 @@ class AppWizardStep1View(discord.ui.View):
         next_btn.callback = self._on_next
         self.add_item(next_btn)
 
-        web_btn = discord.ui.Button(
-            label="🌐 Im Browser einrichten",
-            style=discord.ButtonStyle.secondary,
-            row=2,
-        )
-        web_btn.callback = self._on_web
-        self.add_item(web_btn)
+        add_dashboard_button(self, "applications", self.guild_id, row=2)
 
     def build_embed(self) -> discord.Embed:
         panel = self.state.get("panel_channel_id")
         cat   = self.state.get("category_id")
-        return _build_embed(
+        return wizard_embed("Bewerbungen", total=4,
             step=1,
             title="Panel-Kanal & Kategorie",
             description=(
@@ -176,18 +137,6 @@ class AppWizardStep1View(discord.ui.View):
     async def _on_next(self, interaction: discord.Interaction):
         view = AppWizardStep2View(self.guild_id, self.bot, self.state)
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
-
-    async def _on_web(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="🌐 Web-Setup",
-            description=(
-                f"Richte das Bewerbungs-System im Browser ein:\n\n"
-                f"**[→ {WEB_BASE_URL}/dashboard/setup/applications?server_id={self.guild_id}]"
-                f"({WEB_BASE_URL}/dashboard/setup/applications?server_id={self.guild_id})**"
-            ),
-            color=discord.Color.green(),
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -257,7 +206,7 @@ class AppWizardStep2View(discord.ui.View):
         newbie = self.state.get("newbie_role_id")
         member = self.state.get("member_role_id")
         staff  = self.state.get("staff_role_ids", [])
-        return _build_embed(
+        return wizard_embed("Bewerbungen", total=4,
             step=2,
             title="Rollen konfigurieren",
             description=(
@@ -370,7 +319,7 @@ class AppWizardStep3View(discord.ui.View):
         mc_log = self.state.get("mc_log_channel_id")
         cooldown = self.state.get("rejection_cooldown_hours", 24)
         web_admins = self.state.get("web_admin_role_ids", [])
-        return _build_embed(
+        return wizard_embed("Bewerbungen", total=4,
             step=3,
             title="Optionale Einstellungen",
             description=(
@@ -423,7 +372,7 @@ class AppTextsModal(discord.ui.Modal, title="Texte & Cooldown bearbeiten"):
         placeholder="Klicke auf den Button um deine Bewerbung einzureichen.",
     )
     welcome_msg = discord.ui.TextInput(
-        label="Embed-Text im Ticket ({player}, {mc})",
+        label="Begrüßung im Kanal ({player}, {mc})",
         style=discord.TextStyle.paragraph,
         required=True, max_length=1000,
     )
@@ -440,7 +389,7 @@ class AppTextsModal(discord.ui.Modal, title="Texte & Cooldown bearbeiten"):
         placeholder="🎉 Herzlichen Glückwunsch {player}! Du wurdest angenommen...",
     )
     cooldown = discord.ui.TextInput(
-        label="Cooldown nach Ablehnung (Stunden, 0 = keiner)",
+        label="Wartezeit nach Ablehnung (Stunden, 0–8760)",
         placeholder="24",
         required=True, max_length=6,
     )
@@ -455,14 +404,18 @@ class AppTextsModal(discord.ui.Modal, title="Texte & Cooldown bearbeiten"):
         self.cooldown.default        = str(parent.state.get("rejection_cooldown_hours", 24))
 
     async def on_submit(self, interaction: discord.Interaction):
-        self._parent.state["panel_message"]            = self.panel_msg.value
-        self._parent.state["welcome_message"]          = self.welcome_msg.value
-        self._parent.state["instruction_message"]      = self.instruction_msg.value or ""
-        self._parent.state["acceptance_message"]       = self.acceptance_msg.value or ""
         try:
-            self._parent.state["rejection_cooldown_hours"] = max(0, int(self.cooldown.value))
+            hours = int(self.cooldown.value)
+            if not 0 <= hours <= 8760:
+                raise ValueError
         except ValueError:
-            self._parent.state["rejection_cooldown_hours"] = 24
+            await interaction.response.send_message("Gib für die Wartezeit eine ganze Zahl von 0 bis 8760 ein. Öffne das Textformular erneut.", ephemeral=True)
+            return
+        self._parent.state.update(
+            rejection_cooldown_hours=hours, panel_message=self.panel_msg.value,
+            welcome_message=self.welcome_msg.value, instruction_message=self.instruction_msg.value,
+            acceptance_message=self.acceptance_msg.value,
+        )
         await interaction.response.edit_message(embed=self._parent.build_embed(), view=self._parent)
 
 
@@ -492,13 +445,7 @@ class AppWizardStep4View(discord.ui.View):
         finish_btn.callback = self._on_finish
         self.add_item(finish_btn)
 
-        web_btn = discord.ui.Button(
-            label="🌐 Im Browser verfeinern",
-            style=discord.ButtonStyle.secondary,
-            row=0,
-        )
-        web_btn.callback = self._on_web
-        self.add_item(web_btn)
+        add_dashboard_button(self, "applications", self.guild_id, row=0)
 
         back_btn = discord.ui.Button(
             label="← Zurück",
@@ -512,7 +459,7 @@ class AppWizardStep4View(discord.ui.View):
         s = self.state
         staff = ", ".join(f"<@&{r}>" for r in s.get("staff_role_ids", [])) or "*keine*"
         web_admins = ", ".join(f"<@&{r}>" for r in s.get("web_admin_role_ids", [])) or "*keine*"
-        return _build_embed(
+        return wizard_embed("Bewerbungen", total=4,
             step=4,
             title="Alles bereit – Setup abschließen",
             description=(
@@ -564,31 +511,18 @@ class AppWizardStep4View(discord.ui.View):
                     f"✅ Panel in <#{state['panel_channel_id']}> gesendet!\n\n"
                     f"Neue Mitglieder bekommen automatisch die Neulings-Rolle "
                     f"<@&{state.get('newbie_role_id', '?')}> und können sich bewerben.\n\n"
-                    f"**Tipp:** Alle Einstellungen im Browser anpassen:\n"
-                    f"[→ {WEB_BASE_URL}/dashboard/setup/applications]"
-                    f"({WEB_BASE_URL}/dashboard/setup/applications)"
+                    "Änderungen sind über `/bewerbung bearbeiten` möglich."
                 ),
                 color=discord.Color.green(),
             )
             for item in self.children:
                 item.disabled = True
-            await interaction.edit_original_response(embed=success_embed, view=self)
+            await interaction.edit_original_response(embed=success_embed, view=None)
 
         except Exception as e:
             logger.error(f"[AppWizard Step4] {e}")
             await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)
 
-    async def _on_web(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="🌐 Web-Setup",
-            description=(
-                f"Verfeinere das Setup im Browser:\n\n"
-                f"**[→ {WEB_BASE_URL}/dashboard/setup/applications?server_id={self.guild_id}]"
-                f"({WEB_BASE_URL}/dashboard/setup/applications?server_id={self.guild_id})**"
-            ),
-            color=discord.Color.green(),
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _on_back(self, interaction: discord.Interaction):
         view = AppWizardStep3View(self.guild_id, self.bot, self.state)

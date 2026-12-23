@@ -135,21 +135,24 @@
     .vc-badge.open   { background:var(--green-g2); color:var(--green); border:1px solid rgba(74,222,128,0.2); }
     .vc-badge.closed { background:rgba(96,165,250,0.08); color:var(--blue); border:1px solid rgba(96,165,250,0.2); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">🎙️ Voice Channel Creator</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
 
   <!-- Permissions Banner -->
   <div class="perm-banner">
@@ -176,7 +179,7 @@
       <div class="panel-sub">Wo sollen automatisch erstellte Voice-Kanäle erscheinen?</div>
 
       <div class="field">
-        <label>📁 Kategorie (optional)</label>
+        <label for="cfg_category">📁 Kategorie (optional)</label>
         <select id="cfg_category" onchange="fillPositionOptions()">
           <option value="">(Server-Root – keine Kategorie)</option>
         </select>
@@ -184,19 +187,19 @@
       </div>
 
       <div class="field">
-        <label>🎙️ Name des Erstell-Kanals</label>
+        <label for="cfg_channel_name">🎙️ Name des Erstell-Kanals</label>
         <input type="text" id="cfg_channel_name" value="➕  Kanal erstellen" maxlength="100" placeholder="➕  Kanal erstellen">
         <div class="field-hint">Dieser Voice-Kanal triggert die automatische Erstellung.</div>
       </div>
 
       <div class="field">
-        <label>↕️ Position persönlicher Kanäle</label>
+        <label for="cfg_position_after">↕️ Position persönlicher Kanäle</label>
         <select id="cfg_position_after"></select>
         <div class="field-hint">Neue persönliche Kanäle werden direkt nach diesem Kanal einsortiert. Standard: direkt nach „Kanal erstellen“.</div>
       </div>
 
       <div class="field">
-        <label>⏱️ Leerlauf-Timeout (Sekunden)</label>
+        <label for="cfg_timeout">⏱️ Leerlauf-Timeout (Sekunden)</label>
         <input type="number" id="cfg_timeout" value="30" min="10" max="3600">
         <div class="field-hint">Leere Kanäle werden nach dieser Zeit automatisch gelöscht (min. 10s).</div>
       </div>
@@ -244,7 +247,7 @@
 
   <!-- Save Button -->
   <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px;">
-    <button class="btn btn-primary" onclick="saveConfig()" id="saveBtn">
+    <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)" id="saveBtn">
       🚀 Voice Creator einrichten / aktualisieren
     </button>
     <button class="btn btn-danger" onclick="deleteConfig()" id="deleteBtn" style="display:none;">
@@ -283,7 +286,6 @@ let _hasConfig = false;
 
 // ── Init ───────────────────────────────────────────────────────────────────
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
   await loadChannelsAndRoles();
   await Promise.all([loadConfig(), checkPermissions()]);
   loadActiveVcs();
@@ -292,7 +294,7 @@ async function init() {
 // ── Permissions ────────────────────────────────────────────────────────────
 async function checkPermissions() {
   try {
-    const r = await fetch(`/api/setup/voice/${SERVER_ID}/permissions`);
+    const r = await fetchSetup(`/api/setup/voice/${SERVER_ID}/permissions`);
     const d = await r.json();
     const perms = d.permissions || {};
     const required = [
@@ -314,8 +316,8 @@ async function checkPermissions() {
 // ── Channels & Roles ───────────────────────────────────────────────────────
 async function loadChannelsAndRoles() {
   const [cr, rr] = await Promise.all([
-    fetch(`/api/setup/guild/${SERVER_ID}/channels`),
-    fetch(`/api/setup/guild/${SERVER_ID}/roles`),
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`),
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`),
   ]);
   const cd = await cr.json(); _channels = cd.channels || [];
   const rd = await rr.json(); _roles    = rd.roles    || [];
@@ -350,66 +352,54 @@ function fillPositionOptions() {
   if ([...select.options].some(option => option.value === current)) select.value = current;
 }
 
-function setSelectValue(id, val) {
-  if (!val) return;
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const trySet = () => { sel.value = val; };
-  trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-}
 
 // ── Load Config ────────────────────────────────────────────────────────────
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/voice/${SERVER_ID}`);
-    if (r.status === 404) { return; }
-    const d = await r.json();
+  const r = await fetchSetup(`/api/setup/voice/${SERVER_ID}`);
+  const d = await r.json();
 
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+
+  if (d.config) {
+    _hasConfig = true;
+    const c = d.config;
+    _creatorChannelId = c.channel_id || null;
+    if (c.category_id) document.getElementById('cfg_category').value = c.category_id;
+    fillPositionOptions();
+    if (c.position_after_channel_id) {
+      document.getElementById('cfg_position_after').value = c.position_after_channel_id;
     }
+    if (c.channel_name) document.getElementById('cfg_channel_name').value = c.channel_name;
+    if (c.empty_timeout != null) document.getElementById('cfg_timeout').value = c.empty_timeout;
 
-    if (d.config) {
-      _hasConfig = true;
-      const c = d.config;
-      _creatorChannelId = c.channel_id || null;
-      if (c.category_id) document.getElementById('cfg_category').value = c.category_id;
-      fillPositionOptions();
-      if (c.position_after_channel_id) {
-        document.getElementById('cfg_position_after').value = c.position_after_channel_id;
-      }
-      if (c.channel_name) document.getElementById('cfg_channel_name').value = c.channel_name;
-      if (c.empty_timeout != null) document.getElementById('cfg_timeout').value = c.empty_timeout;
+    // Creator Rollen
+    _creatorRoleIds = parseCsv(c.creator_role_ids);
+    renderRoleChips('creator');
+    // Allowed Rollen
+    _allowedRoleIds = parseCsv(c.allowed_role_ids);
+    renderRoleChips('allowed');
 
-      // Creator Rollen
-      _creatorRoleIds = parseCsv(c.creator_role_ids);
-      renderRoleChips('creator');
-      // Allowed Rollen
-      _allowedRoleIds = parseCsv(c.allowed_role_ids);
-      renderRoleChips('allowed');
+    // Status Box
+    const statusBox = document.getElementById('statusBox');
+    statusBox.classList.add('show');
+    document.getElementById('statusRows').innerHTML = [
+      ['📁 Kategorie',       c.category_id ? `<span class="status-value ok">#ID ${c.category_id}</span>` : '<span class="status-value warn">Nicht gesetzt</span>'],
+      ['🎙️ Erstell-Kanal',   c.channel_id  ? `<span class="status-value ok">Aktiv (#ID ${c.channel_id})</span>` : '<span class="status-value warn">Noch nicht erstellt</span>'],
+      ['↕️ Einordnung nach', c.position_after_channel_id ? `<span class="status-value">#ID ${c.position_after_channel_id}</span>` : '<span class="status-value">Erstell-Kanal</span>'],
+      ['⏱️ Timeout',         `<span class="status-value">${c.empty_timeout || 30}s</span>`],
+      ['🎙️ Erstell-Rollen', `<span class="status-value">${_creatorRoleIds.length ? _creatorRoleIds.length + ' Rolle(n)' : 'Jeder'}</span>`],
+      ['🔑 Panel-Rollen',   `<span class="status-value">${_allowedRoleIds.length ? _allowedRoleIds.length + ' Rolle(n)' : 'Keine'}</span>`],
+    ].map(([label, val]) => `
+      <div class="status-row">
+        <span class="status-label">${esc(label)}</span>
+        ${val}
+      </div>`).join('');
 
-      // Status Box
-      const statusBox = document.getElementById('statusBox');
-      statusBox.classList.add('show');
-      document.getElementById('statusRows').innerHTML = [
-        ['📁 Kategorie',       c.category_id ? `<span class="status-value ok">#ID ${c.category_id}</span>` : '<span class="status-value warn">Nicht gesetzt</span>'],
-        ['🎙️ Erstell-Kanal',   c.channel_id  ? `<span class="status-value ok">Aktiv (#ID ${c.channel_id})</span>` : '<span class="status-value warn">Noch nicht erstellt</span>'],
-        ['↕️ Einordnung nach', c.position_after_channel_id ? `<span class="status-value">#ID ${c.position_after_channel_id}</span>` : '<span class="status-value">Erstell-Kanal</span>'],
-        ['⏱️ Timeout',         `<span class="status-value">${c.empty_timeout || 30}s</span>`],
-        ['🎙️ Erstell-Rollen', `<span class="status-value">${_creatorRoleIds.length ? _creatorRoleIds.length + ' Rolle(n)' : 'Jeder'}</span>`],
-        ['🔑 Panel-Rollen',   `<span class="status-value">${_allowedRoleIds.length ? _allowedRoleIds.length + ' Rolle(n)' : 'Keine'}</span>`],
-      ].map(([label, val]) => `
-        <div class="status-row">
-          <span class="status-label">${esc(label)}</span>
-          ${val}
-        </div>`).join('');
-
-      document.getElementById('deleteBtn').style.display = '';
-      document.getElementById('activeVcCard').style.display = '';
-    }
-  } catch(e) {
-    console.error('loadConfig:', e);
+    document.getElementById('deleteBtn').style.display = '';
+    document.getElementById('activeVcCard').style.display = '';
   }
 }
 
@@ -511,7 +501,7 @@ async function deleteConfig() {
 // ── Active VCs ─────────────────────────────────────────────────────────────
 async function loadActiveVcs() {
   try {
-    const r = await fetch(`/api/setup/voice/${SERVER_ID}/channels`);
+    const r = await fetchSetup(`/api/setup/voice/${SERVER_ID}/channels`);
     const d = await r.json();
     const vcs = d.channels || [];
     const list = document.getElementById('vcList');
@@ -544,7 +534,7 @@ function toast(msg, type='ok') {
   setTimeout(() => t.remove(), 4000);
 }
 
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

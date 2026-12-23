@@ -5,9 +5,12 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 <style>
 .setup-body{max-width:850px;margin:0 auto;padding:24px}.panel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px;margin-bottom:18px}.panel-title{font-family:Rajdhani,sans-serif;font-size:1.2rem;font-weight:700;color:var(--text);margin-bottom:5px}.panel-sub,.hint{font-size:.8rem;color:var(--text3);margin-bottom:17px}.field{margin:16px 0}.field label{display:block;color:var(--text3);font-size:.68rem;text-transform:uppercase;font-weight:700;margin-bottom:6px}.field input,.field select,.field textarea{width:100%;box-sizing:border-box;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);padding:10px;font:inherit}.field textarea{min-height:90px;resize:vertical}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.check{display:flex;gap:9px;align-items:center;color:var(--text);margin:14px 0}.check input{accent-color:var(--green2)}.save{background:var(--green2);border:0;border-radius:var(--r-sm);padding:10px 20px;font-weight:700;cursor:pointer}.notice{margin:14px 0;color:var(--text2);font-size:.82rem}@media(max-width:600px){.grid{grid-template-columns:1fr}}
-</style></head><body class="detail-body">
-<div class="detail-topbar"><a href="/dashboard/setup" class="back-link">‹ System Setup</a><span class="topbar-sep">/</span><span class="topbar-title">🔔 CC-Ankündigungen</span></div>
-<div class="setup-body"><div class="panel-card"><div class="panel-title">Server-Nachrichten erkennen</div>
+</style><link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
+</head><body class="detail-body setup-editor">
+<div class="detail-topbar"><a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">‹ Zur Übersicht</a><span class="topbar-sep">/</span><span class="topbar-title">🔔 CC-Ankündigungen</span></div>
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert><div class="panel-card"><div class="panel-title">Server-Nachrichten erkennen</div>
 <div class="panel-sub">Discord leitet die Originalnachricht bereits in euren Kanal weiter. Der Bot setzt darunter nur den passenden Rollen-Ping. Er prüft die ursprüngliche Server-ID der weitergeleiteten Nachricht.</div>
 <label class="check"><input type="checkbox" id="enabled"> Rollen-Pings aktivieren</label>
 <div class="field"><label for="allowed_source_guild_ids">Erlaubte Quellserver-IDs</label><textarea id="allowed_source_guild_ids" placeholder="Discord-Server-ID des ursprünglichen CC-Servers; mehrere IDs durch Zeilenumbruch trennen"></textarea><div class="hint">Die ID eures Zielservers reicht hier nicht. Andere Server werden ignoriert, auch wenn sie in denselben Kanal posten.</div></div></div>
@@ -21,12 +24,11 @@
 <div class="field"><label for="survival_role_id">Rolle Survival Server</label><select id="survival_role_id"></select></div>
 </div><div class="field"><label for="world_event_keywords">Suchwörter: Events auf eigener Welt</label><textarea id="world_event_keywords" placeholder="Desert-Event&#10;OneBlock-Event"></textarea><div class="hint">Ein Suchwort pro Zeile. Treffer erhalten den CC-Events-Ping.</div></div>
 <div class="field"><label for="survival_update_keywords">Suchwörter: Survival-Updates</label><textarea id="survival_update_keywords" placeholder="Survival&#10;Versionsupdate"></textarea><div class="hint">Ein Suchwort pro Zeile. Andere Server-Updates erhalten keinen Ping. Beiträge aus Survival Server Events erhalten grundsätzlich den Survival-Ping.</div></div>
-<button class="save" type="button" onclick="saveConfig()">Einstellungen speichern</button><div class="notice" id="message" role="status"></div></div></div>
+<button class="save" type="button" onclick="submitSetup(this, saveConfig)">Einstellungen speichern</button><div class="notice" id="message" role="status"></div></div></div>
 <script>
 const sid={{ server_id|tojson }};const $=id=>document.getElementById(id);const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 async function loadConfig(){
-  if(!sid){$('message').textContent='Kein Server ausgewählt.';return;}
-  try{const [channelsResponse,rolesResponse,configResponse]=await Promise.all([fetch(`/api/setup/guild/${encodeURIComponent(sid)}/channels`),fetch(`/api/setup/guild/${encodeURIComponent(sid)}/roles`),fetch(`/api/setup/cc-announcements/${encodeURIComponent(sid)}`)]);const [channels,roles,data]=await Promise.all([channelsResponse.json(),rolesResponse.json(),configResponse.json()]);if(!configResponse.ok)throw Error(data.error||'Konfiguration nicht verfügbar');
+  const [channelsResponse,rolesResponse,configResponse]=await Promise.all([fetchSetup(`/api/setup/guild/${encodeURIComponent(sid)}/channels`),fetchSetup(`/api/setup/guild/${encodeURIComponent(sid)}/roles`),fetchSetup(`/api/setup/cc-announcements/${encodeURIComponent(sid)}`)]);const [channels,roles,data]=await Promise.all([channelsResponse.json(),rolesResponse.json(),configResponse.json()]);if(!configResponse.ok)throw Error(data.error||'Konfiguration nicht verfügbar');
     const channelOptions='<option value="">Kein Zielkanal</option>'+(channels.channels||[]).filter(c=>c.type===0).map(c=>`<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
     const roleOptions='<option value="">Keine Rolle</option>'+(roles.roles||[]).map(r=>`<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
     for(const id of ['updates_target_channel_id','survival_events_target_channel_id'])$(id).innerHTML=channelOptions;
@@ -34,11 +36,10 @@ async function loadConfig(){
     const c=data.config||{};$('enabled').checked=Boolean(c.enabled);
     for(const id of ['allowed_source_guild_ids','updates_source_channel_id','updates_target_channel_id','survival_events_source_channel_id','survival_events_target_channel_id','cc_events_role_id','survival_role_id','world_event_keywords','survival_update_keywords'])$(id).value=c[id]||'';
     if(!c.cc_events_role_id)$('cc_events_role_id').value='1373663796450824294';
-  }catch(error){$('message').textContent=error.message;}
 }
 async function saveConfig(){
   const body={enabled:$('enabled').checked};for(const id of ['allowed_source_guild_ids','updates_source_channel_id','updates_target_channel_id','survival_events_source_channel_id','survival_events_target_channel_id','cc_events_role_id','survival_role_id','world_event_keywords','survival_update_keywords'])body[id]=$(id).value;
   try{const response=await fetch(`/api/setup/cc-announcements/${encodeURIComponent(sid)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'Speichern fehlgeschlagen');$('message').textContent='Einstellungen gespeichert.';}catch(error){$('message').textContent=error.message;}
 }
-loadConfig();
+startSetup(sid, loadConfig);
 </script></body></html>

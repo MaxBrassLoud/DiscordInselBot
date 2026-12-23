@@ -39,31 +39,31 @@ class SetupEventView(discord.ui.View):
         ch_sel.callback = self.channel_callback
         self.add_item(ch_sel)
 
-        role_sel = discord.ui.RoleSelect(placeholder="🔐 Rollen mit Event-Berechtigung", min_values=1, max_values=10)
+        role_sel = discord.ui.RoleSelect(placeholder="Weitere Rollen für die Event-Verwaltung (optional)", min_values=0, max_values=10)
         role_sel.callback = self.role_callback
         self.add_item(role_sel)
 
         self.save_btn = discord.ui.Button(label="💾 Speichern", style=discord.ButtonStyle.success,
-                                          disabled=not (self.event_channel_id and self.event_role_ids))
+                                          disabled=not self.event_channel_id)
         self.save_btn.callback = self.save_callback
         self.add_item(self.save_btn)
 
     def _build_embed(self) -> discord.Embed:
-        embed = discord.Embed(title="⚙️ Event-System Setup", color=discord.Color.blurple())
+        embed = discord.Embed(title="📅 Events einrichten", description="Wähle den Ankündigungskanal. Zusätzliche Rollen dürfen Events erstellen und bearbeiten.", color=discord.Color.blurple())
         embed.add_field(name="📢 Event-Kanal",
                         value=f"<#{self.event_channel_id}>" if self.event_channel_id else "*Nicht ausgewählt*", inline=False)
         embed.add_field(name="🔐 Berechtigte Rollen",
-                        value=" ".join(f"<@&{r}>" for r in self.event_role_ids) or "*Nicht ausgewählt*", inline=False)
+                        value=" ".join(f"<@&{r}>" for r in self.event_role_ids) or "*Nur Administratoren*", inline=False)
         return embed
 
     async def channel_callback(self, interaction: discord.Interaction):
         self.event_channel_id = interaction.data["values"][0]
-        self.save_btn.disabled = not (self.event_channel_id and self.event_role_ids)
+        self.save_btn.disabled = not self.event_channel_id
         await interaction.response.edit_message(embed=self._build_embed(), view=self)
 
     async def role_callback(self, interaction: discord.Interaction):
         self.event_role_ids = interaction.data["values"]
-        self.save_btn.disabled = not (self.event_channel_id and self.event_role_ids)
+        self.save_btn.disabled = not self.event_channel_id
         await interaction.response.edit_message(embed=self._build_embed(), view=self)
 
     async def save_callback(self, interaction: discord.Interaction):
@@ -75,9 +75,8 @@ class SetupEventView(discord.ui.View):
             embed = self._build_embed()
             embed.color = discord.Color.green()
             embed.title = "✅ Event-Setup gespeichert!"
-            for item in self.children:
-                item.disabled = True
-            await interaction.response.edit_message(embed=embed, view=self)
+            embed.description = None
+            await interaction.response.edit_message(embed=embed, view=None)
         except Exception as e:
             if interaction.response.is_done():
                 await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)

@@ -30,94 +30,84 @@
     .toast.ok  { border-left:3px solid var(--green2); }
     .toast.err { border-left:3px solid var(--red); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">🌐 Web-Dashboard</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Web-Dashboard Berechtigungen</div>
-    <div class="panel-sub">Lege fest welche Rollen vollen Zugriff auf das Web-Dashboard haben.</div>
-
-    <div class="info-callout">
-      ℹ️ Mitglieder mit diesen Rollen sehen alle Tickets und Bewerbungen im Web-Dashboard, unabhängig von individuellen Staff-Rollen.
-    </div>
-
-    <div class="field">
-      <label>🔑 WebAdmin Rollen</label>
-      <div class="role-chips" id="roleChips"><span style="font-size:.73rem;color:var(--text3)">Keine WebAdmin Rollen gesetzt</span></div>
-      <select id="roleAdd" onchange="addRole(this)" style="margin-top:8px;width:100%;background:var(--bg-surface);border:1px solid var(--border);color:var(--text);font-family:'Outfit',sans-serif;font-size:.85rem;padding:8px 10px;border-radius:var(--r-sm);outline:none;">
-        <option value="">+ Rolle hinzufügen...</option>
-      </select>
-      <div class="field-hint">Diese Rollen erhalten vollen Zugriff auf Tickets und Bewerbungen im Dashboard.</div>
-    </div>
-
+    <div class="panel-sub">Wähle für jeden Bereich die Rollen, die alle Einträge dieses Servers einsehen dürfen.</div>
+    {% for area, name in [('ticket', 'Tickets'), ('application', 'Bewerbungen')] %}
+    <fieldset id="{{ area }}Roles" class="role-access">
+      <legend>{{ name }}</legend>
+      <div id="{{ area }}Options"></div>
+    </fieldset>
+    {% endfor %}
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveConfig()">💾 Einstellungen speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)">💾 Einstellungen speichern</button>
     </div>
   </div>
 </div>
 
 <script>
 const SERVER_ID = {{ server_id | tojson }};
-let _roles = [];
-let _roleIds = [];
+const areas = ['ticket', 'application'];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const rr = await fetch(`/api/setup/guild/${SERVER_ID}/roles`);
-    const rd = await rr.json();
-    _roles = rd.roles || [];
-    document.getElementById('roleAdd').innerHTML = '<option value="">+ Rolle hinzufügen...</option>' + _roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
-    await loadConfig();
-  } catch(e) { toast('Fehler beim Laden', 'err'); console.error('init:', e); }
-}
-
-async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/webdashboard/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  const [rolesResponse, configResponse] = await Promise.all([
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`),
+    fetchSetup(`/api/setup/webdashboard/${SERVER_ID}`),
+  ]);
+  const {roles} = await rolesResponse.json();
+  const {guild, config} = await configResponse.json();
+  document.getElementById('topbarGuild').textContent = guild?.name || SERVER_ID;
+  for (const area of areas) {
+    const fieldset = document.getElementById(area + 'Roles');
+    const list = document.getElementById(area + 'Options');
+    fieldset.disabled = !config[area + '_available'];
+    if (fieldset.disabled) {
+      list.textContent = area === 'ticket' ? 'Richte zuerst das Ticket-System ein.' : 'Richte zuerst das Bewerbungs-System ein.';
+      continue;
     }
-    if (d.config) {
-      const raw = d.config.ticket_web_admin_role_ids || d.config.application_web_admin_role_ids || '';
-      if (raw) {
-        _roleIds = raw.split(',').map(r => r.trim()).filter(Boolean);
-        renderRoleChips();
-      }
+    const selected = String(config[area + '_web_admin_role_ids'] || '').split(',').map(id => id.trim()).filter(Boolean);
+    const choices = new Map(roles.map(role => [role.id, role.name]));
+    for (const id of selected) if (!choices.has(id)) choices.set(id, id);
+    for (const [id, name] of choices) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = id;
+      input.checked = selected.includes(id);
+      label.append(input, ' ' + name);
+      list.append(label);
     }
-  } catch(e) { console.error('loadConfig:', e); }
-}
-
-function addRole(sel) {
-  const val = sel.value; if (!val || _roleIds.includes(val)) { sel.value=''; return; }
-  _roleIds.push(val); sel.value=''; renderRoleChips();
-}
-function removeRole(rid) { _roleIds = _roleIds.filter(r => r !== rid); renderRoleChips(); }
-function renderRoleChips() {
-  const el = document.getElementById('roleChips');
-  if (!_roleIds.length) { el.innerHTML = '<span style="font-size:.73rem;color:var(--text3)">Keine WebAdmin Rollen gesetzt</span>'; return; }
-  el.innerHTML = _roleIds.map(rid => {
-    const role = _roles.find(r => r.id === rid);
-    return `<span class="role-chip">@${esc(role?.name || rid)}<button class="role-chip-del" onclick="removeRole('${esc(rid)}')">✕</button></span>`;
-  }).join('');
+    if (!choices.size) list.textContent = 'Auf diesem Server gibt es noch keine auswählbaren Rollen.';
+  }
+  document.querySelector('.btn-primary').disabled = !areas.some(area => !document.getElementById(area + 'Roles').disabled);
 }
 
 async function saveConfig() {
-  const body = { web_admin_role_ids: _roleIds.join(',') };
+  const body = {};
+  for (const area of areas) {
+    const fieldset = document.getElementById(area + 'Roles');
+    if (!fieldset.disabled) {
+      body[area + '_web_admin_role_ids'] = Array.from(fieldset.querySelectorAll(':checked'), input => input.value).join(',');
+    }
+  }
   try {
     const r = await fetch(`/api/setup/webdashboard/${SERVER_ID}`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
     const d = await r.json();
@@ -132,7 +122,7 @@ function toast(msg, type='ok') {
   t.innerHTML = `<span>${type==='ok'?'✅':'❌'}</span><span>${esc(msg)}</span>`;
   document.getElementById('toastContainer').appendChild(t); setTimeout(() => t.remove(), 3500);
 }
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

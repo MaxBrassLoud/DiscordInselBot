@@ -50,7 +50,7 @@ class SpielabendCog(commands.Cog):
         embed.add_field(name="📢 Kanal",         value=f"<#{settings['channel_id']}>" if settings.get("channel_id") else "*Nicht ausgewählt*", inline=False)
         delete_roles = [r for r in str(settings.get("delete_role_ids") or "").split(",") if r]
         embed.add_field(name="🗑️ Lösch-Rollen", value=" ".join(f"<@&{r}>" for r in delete_roles) or "*Nicht ausgewählt*", inline=False)
-        embed.set_footer(text="Wähle alle Optionen aus und klicke dann auf Speichern")
+        embed.set_footer(text="Wähle Ping-Rolle und Kanal. Lösch-Rollen sind optional.")
         await interaction.response.send_message(embed=embed, view=SetupSpielabendView(interaction.guild_id, settings), ephemeral=True)
 
     @spieleabend_group.command(name="bearbeiten", description="Bearbeite die Spieleabend-Einstellungen")

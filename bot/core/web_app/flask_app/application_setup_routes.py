@@ -104,6 +104,9 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
                 "rejection_cooldown_hours": int(body.get("rejection_cooldown_hours", 24)),
             }
 
+            if "acceptance_message" in body:
+                data["acceptance_message"] = body["acceptance_message"]
+
             existing = sb.table("application_servers").select("server_id").eq("server_id", server_id).execute()
             if existing.data:
                 sb.table("application_servers").update(data).eq("server_id", server_id).execute()

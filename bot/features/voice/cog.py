@@ -1534,10 +1534,8 @@ class VoiceSetupView(discord.ui.View):
         e = discord.Embed(
             title="🎙️ Voice Creator Setup",
             description=(
-                "**Benötigte Bot-Berechtigungen (kein Admin nötig):**\n"
-                "✅ Manage Roles • Manage Channels • Move Members\n"
-                "✅ View Channel • Connect • Send Messages\n\n"
-                "⚠️ Die Bot-Rolle muss **über allen anderen Rollen** stehen."
+                "Wähle die Kategorie für persönliche Sprachkanäle und wer sie erstellen darf. "
+                "Mit **Speichern** wird der Erstell-Kanal angelegt oder aktualisiert."
             ),
             color=discord.Color.blurple(),
         )
@@ -1602,7 +1600,7 @@ class VoiceSetupView(discord.ui.View):
         btn_timeout.callback = self._cb_timeout
         self.add_item(btn_timeout)
 
-        save_btn = discord.ui.Button(label="🚀 Setup abschließen", style=discord.ButtonStyle.success, row=4)
+        save_btn = discord.ui.Button(label="Speichern", style=discord.ButtonStyle.success, row=4)
         save_btn.callback = self._cb_save
         self.add_item(save_btn)
 
@@ -1706,9 +1704,8 @@ class VoiceSetupView(discord.ui.View):
             embed.title = "✅ Voice Creator gespeichert!"
             embed.color = discord.Color.green()
             embed.add_field(name="🎙️ Erstell-Kanal", value=creator_ch.mention, inline=False)
-            for item in self.children:
-                item.disabled = True
-            await interaction.edit_original_response(embed=embed, view=self)
+            embed.description = None
+            await interaction.edit_original_response(embed=embed, view=None)
 
         except discord.Forbidden:
             await interaction.followup.send("❌ Fehlende Berechtigungen.", ephemeral=True)
@@ -1732,18 +1729,22 @@ class _NameModal(discord.ui.Modal, title="Erstell-Kanal umbenennen"):
 
 
 class _TimeoutModal(discord.ui.Modal, title="Leerlauf-Timeout festlegen"):
-    timeout = discord.ui.TextInput(label="Sekunden bis Kanäle gelöscht werden (min. 10)", placeholder="30", required=True, max_length=6)
+    seconds = discord.ui.TextInput(label="Leere Kanäle löschen nach (Sekunden, ≥ 10)", placeholder="30", required=True, max_length=6)
 
     def __init__(self, view: VoiceSetupView):
         super().__init__()
         self._view = view
-        self.timeout.default = str(view.empty_timeout)
+        self.seconds.default = str(view.empty_timeout)
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
-            self._view.empty_timeout = max(10, int(self.timeout.value))
+            seconds = int(self.seconds.value)
+            if seconds < 10:
+                raise ValueError
         except ValueError:
-            self._view.empty_timeout = 30
+            await interaction.response.send_message("Gib mindestens 10 Sekunden als ganze Zahl ein.", ephemeral=True)
+            return
+        self._view.empty_timeout = seconds
         self._view._rebuild()
         await interaction.response.edit_message(embed=self._view._build_embed(), view=self._view)
 

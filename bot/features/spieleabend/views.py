@@ -77,9 +77,8 @@ class SetupSpielabendView(discord.ui.View):
             embed = interaction.message.embeds[0]
             embed.color = discord.Color.green()
             embed.title = "✅ Setup erfolgreich gespeichert!"
-            for item in self.children:
-                item.disabled = True
-            await interaction.response.edit_message(embed=embed, view=self)
+            embed.description = None
+            await interaction.response.edit_message(embed=embed, view=None)
         except Exception as e:
             if interaction.response.is_done():
                 await interaction.followup.send(f"❌ Fehler: {str(e)}", ephemeral=True)

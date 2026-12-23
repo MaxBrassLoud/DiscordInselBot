@@ -9,9 +9,12 @@
 .field{margin:16px 0}.field label{display:block;color:var(--text3);font-size:.68rem;text-transform:uppercase;font-weight:700;margin-bottom:6px}.field input{width:100%;box-sizing:border-box;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);padding:10px;font:inherit}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.check{display:flex;gap:9px;align-items:center;color:var(--text);margin:14px 0}.check input{accent-color:var(--green2)}.save{background:var(--green2);border:0;border-radius:var(--r-sm);padding:10px 20px;font-weight:700;cursor:pointer}
 .notice{margin:14px 0;color:var(--text2);font-size:.82rem}@media(max-width:600px){.grid{grid-template-columns:1fr}}
-</style></head>
-<body class="detail-body"><div class="detail-topbar"><a href="/dashboard/setup" class="back-link">‹ System Setup</a><span class="topbar-sep">/</span><span class="topbar-title">🌉 cc-insel Ticket-Anbindung</span></div>
-<div class="setup-body"><div class="panel-card">
+</style><link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
+</head>
+<body class="detail-body setup-editor"><div class="detail-topbar"><a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">‹ Zur Übersicht</a><span class="topbar-sep">/</span><span class="topbar-title">🌉 cc-insel Ticket-Anbindung</span></div>
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert><div class="panel-card">
 <div class="panel-title">Ticket-Meldungen an den Kartenserver</div>
 <div class="panel-sub">Neue Tickets werden per signiertem HTTPS-Aufruf gemeldet. Die CC-Ankündigungen werden unter einem eigenen Setup-Punkt verwaltet.</div>
 <label class="check"><input type="checkbox" id="ticket_enabled"> Ticket-Meldungen aktivieren</label>
@@ -19,20 +22,18 @@
 <div class="field"><label for="endpoint_url">Schnittstellenadresse</label><input id="endpoint_url" type="url" value="https://api.cc-insel.de/s26/dienst"></div>
 <div class="grid"><div class="field"><label for="card_code">Kartenkennung</label><input id="card_code" value="s26"></div><div class="field"><label for="service_name">Dienstname</label><input id="service_name" value="Inselbot"></div></div>
 <div class="field"><label for="signing_secret">Gemeinsames Geheimnis</label><input id="signing_secret" type="password" autocomplete="new-password" placeholder="Geheimnis eintragen"><div class="hint" id="secretHint">Das Geheimnis wird nach dem Speichern nicht erneut angezeigt. Leer lassen, um einen vorhandenen Wert beizubehalten.</div></div>
-<button class="save" type="button" onclick="saveConfig()">Einstellungen speichern</button><div class="notice" id="message" role="status"></div>
+<button class="save" type="button" onclick="submitSetup(this, saveConfig)">Einstellungen speichern</button><div class="notice" id="message" role="status"></div>
 </div></div>
 <script>
 const sid={{ server_id|tojson }}; const $=id=>document.getElementById(id);
 async function loadConfig(){
-  if(!sid){$('message').textContent='Kein Server ausgewählt.';return;}
-  try{const response=await fetch(`/api/setup/cc-insel/${encodeURIComponent(sid)}`);const data=await response.json();if(!response.ok)throw Error(data.error||'Konfiguration nicht verfügbar');const c=data.config||{};
+  const response=await fetchSetup(`/api/setup/cc-insel/${encodeURIComponent(sid)}`);const data=await response.json();if(!response.ok)throw Error(data.error||'Konfiguration nicht verfügbar');const c=data.config||{};
     $('ticket_enabled').checked=Boolean(c.ticket_enabled);$('test_mode').checked=Boolean(c.test_mode);$('endpoint_url').value=c.endpoint_url||'https://api.cc-insel.de/s26/dienst';$('card_code').value=c.card_code||'s26';$('service_name').value=c.service_name||'Inselbot';
     if(c.secret_set)$('secretHint').textContent='Geheimnis ist gespeichert. Leer lassen, um es beizubehalten; einen neuen Wert zum Ersetzen eingeben.';
-  }catch(error){$('message').textContent=error.message;}
 }
 async function saveConfig(){
   const body={ticket_enabled:$('ticket_enabled').checked,test_mode:$('test_mode').checked,endpoint_url:$('endpoint_url').value,card_code:$('card_code').value,service_name:$('service_name').value,signing_secret:$('signing_secret').value};
   try{const response=await fetch(`/api/setup/cc-insel/${encodeURIComponent(sid)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw Error(data.error||'Speichern fehlgeschlagen');$('signing_secret').value='';$('secretHint').textContent='Geheimnis ist gespeichert. Leer lassen, um es beizubehalten; einen neuen Wert zum Ersetzen eingeben.';$('message').textContent='Einstellungen gespeichert.';}catch(error){$('message').textContent=error.message;}
 }
-loadConfig();
+startSetup(sid, loadConfig);
 </script></body></html>

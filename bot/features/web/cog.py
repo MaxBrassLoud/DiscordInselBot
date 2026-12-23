@@ -5,6 +5,7 @@ import os
 from discord.ext import commands
 from discord import app_commands
 
+from bot.core.setup_catalog import SETUP_GROUPS
 from bot.core.supabase_client import get_supabase
 from bot.utils.permissions import has_admin_rights
 from bot.utils.logger import get_logger
@@ -12,122 +13,92 @@ from bot.utils.logger import get_logger
 logger = get_logger("web")
 
 
-# The web overview and this Discord menu deliberately use the same catalogue.
-# A feature therefore never has to be discovered through a ticket-specific
-# command first.  Entries without a callback need Discord's slash-command
-# parameters (channel/roles), so the menu shows the exact command instead.
-FEATURE_CATALOG = {
-    "tickets": ("🎫", "Ticket-System", "TicketsCog", "ticket_bearbeiten", "/ticket bearbeiten"),
-    "applications": ("📋", "Bewerbungs-System", "ApplicationsCog", "bewerbung_bearbeiten", "/bewerbung bearbeiten"),
-    "welcomer": ("👋", "Willkommens-Nachrichten", "WelcomerCog", "welcomer_bearbeiten", "/welcomer bearbeiten"),
-    "media": ("📷", "Medien-Weiterleitung", "MediaCog", "media_bearbeiten", "/media bearbeiten"),
-    "cc-insel": ("🌉", "cc-insel Ticket-Anbindung", "CCInselSetupCog", "cc_insel_setup", "/cc_insel setup"),
-    "cc-announcements": ("🔔", "CC-Ankündigungen", "CCAnnouncementCog", "announcement_setup", "/cc_ankuendigungen setup"),
-    "voice": ("🎙️", "Voice Channel Creator", "VoiceCog", "voice_bearbeiten", "/voice bearbeiten"),
-    "moderation": ("🛡️", "Moderation", "ModerationCog", "moderation_bearbeiten", "/moderation bearbeiten"),
-    "spieleabend": ("🎮", "Spieleabende", "SpielabendCog", "spieleabend_bearbeiten", "/spieleabend bearbeiten"),
-    "events": ("📅", "Event-System", "EventsCog", "event_bearbeiten", "/event bearbeiten"),
-    "rollen": ("🏷️", "Rollenvergabe", "RollenCog", "rollen_bearbeiten", "/rollen bearbeiten"),
-    "level": ("⭐", "Level-System", "LevelsCog", "level_bearbeiten", "/level bearbeiten"),
-    "streamnotifications": ("📺", "Stream-Benachrichtigungen", None, None, "/streamalerts bearbeiten"),
-    "geburtstage": ("🎂", "Geburtstage", None, None, "/geburtstag bearbeiten"),
-    "webdashboard": ("🌐", "Web-Dashboard", "WebCog", "web_setup", "/web setup"),
-}
-
 
 class FeatureHubView(discord.ui.View):
-    """One Discord entry point for setup and later editing of every feature."""
-
     def __init__(self, bot: commands.Bot, server_id: int, web_base_url: str):
         super().__init__(timeout=300)
         self.bot = bot
         self.server_id = server_id
         self.web_base_url = web_base_url
-        self.selected = "tickets"
-        web_button = discord.ui.Button(
-            label="Im Web bearbeiten",
-            emoji="🌐",
-            style=discord.ButtonStyle.link,
-            url=(f"{web_base_url}/dashboard/setup/tickets?server_id={server_id}" if web_base_url else "https://discord.com"),
-            row=1,
-        )
-        web_button.disabled = not bool(web_base_url)
-        self.add_item(web_button)
+        self.group = None
+        self.feature = None
         self._refresh_items()
 
-    def _spec(self):
-        return FEATURE_CATALOG[self.selected]
-
     def _embed(self) -> discord.Embed:
-        icon, name, _cog, _method, command = self._spec()
-        embed = discord.Embed(
-            title=f"{icon} {name}",
-            description=(
-                "Wähle ein Feature und öffne seinen Editor direkt im Bot oder im Web. "
-                "Der gleiche Einstieg funktioniert sowohl für eine neue Einrichtung als auch für spätere Änderungen."
-            ),
-            color=discord.Color.blurple(),
+        if self.feature:
+            feature = self.feature
+            if feature.channel_label:
+                action = f"Wähle unten den Zielkanal. Die Auswahl wird sofort gespeichert. Weitere Optionen findest du unter `{feature.command}`."
+            elif feature.editor:
+                action = "Öffne den Editor unten."
+            else:
+                action = f"Öffne das Dashboard oder verwende `{feature.command}` mit den gewünschten Optionen."
+            return discord.Embed(title=f"{feature.icon} {feature.name}", description=f"{feature.description}\n\n{action}", color=discord.Color.green())
+        return discord.Embed(
+            title=self.group or "Server einrichten",
+            description="Wähle die Funktion, die du einrichten möchtest." if self.group else "In welchem Bereich möchtest du etwas einrichten?",
+            color=discord.Color.green(),
         )
-        embed.add_field(name="Bot", value=f"**{command}**", inline=True)
-        embed.add_field(
-            name="Web",
-            value="Button **Im Web bearbeiten**" if self.web_base_url else "Web-Dashboard ist noch nicht konfiguriert.",
-            inline=True,
-        )
-        if _cog is None:
-            embed.add_field(
-                name="Hinweis",
-                value="Dieses Feature benötigt Kanal- bzw. Rollenangaben. Starte den angegebenen Slash-Command; Discord bietet die Auswahl direkt an.",
-                inline=False,
-            )
-        embed.set_footer(text="Feature auswählen → im Bot oder Web bearbeiten")
-        return embed
 
     def _refresh_items(self):
-        if self.web_base_url:
-            for item in self.children:
-                if isinstance(item, discord.ui.Button) and item.url:
-                    item.url = f"{self.web_base_url}/dashboard/setup/{self.selected}?server_id={self.server_id}"
+        self.clear_items()
+        groups = discord.ui.Select(placeholder="Bereich wählen", options=[
+            discord.SelectOption(label=name, default=name == self.group) for name in SETUP_GROUPS
+        ], row=0)
+        groups.callback = self._choose_group
+        self.add_item(groups)
+        if self.group:
+            features = discord.ui.Select(placeholder="Funktion wählen", options=[
+                discord.SelectOption(label=f.name, emoji=f.icon, value=f.key, description=f.description, default=f == self.feature)
+                for f in SETUP_GROUPS[self.group]
+            ], row=1)
+            features.callback = self._choose_feature
+            self.add_item(features)
+        if self.feature and self.feature.channel_label:
+            channels = discord.ui.ChannelSelect(placeholder=self.feature.channel_label, channel_types=[discord.ChannelType.text], row=2)
+            channels.callback = self._choose_channel
+            self.add_item(channels)
+        elif self.feature and self.feature.editor:
+            button = discord.ui.Button(label="In Discord öffnen", style=discord.ButtonStyle.primary, row=2)
+            button.callback = self.open_bot_editor
+            self.add_item(button)
+        if self.web_base_url and (self.feature is None or self.feature.web):
+            path = f"/{self.feature.key}" if self.feature else ""
+            self.add_item(discord.ui.Button(label="Im Dashboard öffnen", row=3,
+                url=f"{self.web_base_url}/dashboard/setup{path}?server_id={self.server_id}"))
 
-    @discord.ui.select(
-        placeholder="Feature einrichten oder bearbeiten…",
-        options=[
-            discord.SelectOption(label=name, value=key, emoji=icon)
-            for key, (icon, name, *_rest) in FEATURE_CATALOG.items()
-        ],
-        row=0,
-    )
-    async def select_feature(self, interaction: discord.Interaction, select: discord.ui.Select):
-        self.selected = select.values[0]
+    async def _choose_group(self, interaction):
+        self.group = interaction.data["values"][0]
+        self.feature = None
         self._refresh_items()
         await interaction.response.edit_message(embed=self._embed(), view=self)
 
-    @discord.ui.button(label="Bot-Editor öffnen", emoji="🛠️", style=discord.ButtonStyle.primary, row=1)
-    async def open_bot_editor(self, interaction: discord.Interaction, _button: discord.ui.Button):
-        _icon, _name, cog_name, method_name, command_text = self._spec()
-        if cog_name is None:
-            await interaction.response.send_message(
-                f"Nutze **{command_text}**. Discord fragt dich dort nach allen benötigten Kanälen und Rollen.",
-                ephemeral=True,
-            )
-            return
+    async def _choose_feature(self, interaction):
+        key = interaction.data["values"][0]
+        self.feature = next(f for f in SETUP_GROUPS[self.group] if f.key == key)
+        self._refresh_items()
+        await interaction.response.edit_message(embed=self._embed(), view=self)
 
-        cog = self.bot.get_cog(cog_name)
-        command = getattr(cog, method_name, None) if cog else None
-        callback = getattr(command, "callback", None)
-        if callback is None:
-            await interaction.response.send_message(
-                f"Der Editor ist gerade nicht verfügbar. Nutze bitte **{command_text}**.", ephemeral=True
-            )
+    async def _choose_channel(self, interaction):
+        channel = interaction.guild.get_channel(int(interaction.data["values"][0]))
+        if not isinstance(channel, discord.TextChannel):
+            await interaction.response.send_message("Dieser Textkanal ist nicht mehr verfügbar.", ephemeral=True)
+            return
+        await self.open_bot_editor(interaction, channel)
+
+    async def open_bot_editor(self, interaction, *args):
+        feature = self.feature
+        cog = self.bot.get_cog(feature.cog)
+        command = getattr(cog, feature.editor, None)
+        if command is None:
+            await interaction.response.send_message(f"Der Editor ist gerade nicht verfügbar. Nutze `{feature.command}`.", ephemeral=True)
             return
         try:
-            await callback(cog, interaction)
-        except Exception as exc:
-            logger.exception("[feature_hub] Editor konnte nicht gestartet werden: %s", exc)
-            if interaction.response.is_done():
-                await interaction.followup.send(f"❌ Editor konnte nicht geöffnet werden. Nutze **{command_text}**.", ephemeral=True)
-            else:
-                await interaction.response.send_message(f"❌ Editor konnte nicht geöffnet werden. Nutze **{command_text}**.", ephemeral=True)
+            await command.callback(cog, interaction, *args)
+        except Exception:
+            logger.exception("Einrichtung für %s konnte nicht geöffnet werden", feature.key)
+            send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+            await send(f"Einrichtung derzeit nicht verfügbar. Versuche es erneut mit `{feature.command}`.", ephemeral=True)
 
 
 # ── WebAdmin Setup View ───────────────────────────────────────────────────────
@@ -140,9 +111,11 @@ class WebAdminSetupView(discord.ui.View):
     """
 
     def __init__(self, guild_id: int, current_ticket_admin_ids: list[str],
-                 current_app_admin_ids: list[str]):
+                 current_app_admin_ids: list[str], *, tickets_available: bool, apps_available: bool):
         super().__init__(timeout=300)
         self.guild_id = str(guild_id)
+        self.tickets_available = tickets_available
+        self.apps_available = apps_available
         self.ticket_admin_ids  = list(current_ticket_admin_ids)
         self.app_admin_ids     = list(current_app_admin_ids)
         self._rebuild()
@@ -151,9 +124,8 @@ class WebAdminSetupView(discord.ui.View):
         e = discord.Embed(
             title="🌐 Web-Dashboard – WebAdmin Einstellungen",
             description=(
-                "WebAdmins können **alle** Tickets und Bewerbungen dieses Servers "
-                "im Dashboard einsehen, unabhängig von Modul-Staff-Rollen.\n\n"
-                "Wähle die Rollen aus und klicke **Speichern**."
+                "Wähle pro Bereich die Rollen, die im Dashboard alle Einträge sehen dürfen. "
+                "Übernimm die Auswahl mit **Speichern**."
             ),
             color=discord.Color.blurple(),
         )
@@ -165,8 +137,8 @@ class WebAdminSetupView(discord.ui.View):
             ", ".join(f"<@&{r}>" for r in self.app_admin_ids)
             if self.app_admin_ids else "*keine*"
         )
-        e.add_field(name="🎫 WebAdmin Rollen (Tickets)",     value=ticket_val, inline=False)
-        e.add_field(name="⛏️ WebAdmin Rollen (Bewerbungen)", value=app_val,   inline=False)
+        e.add_field(name="🎫 WebAdmin Rollen (Tickets)",     value=ticket_val if self.tickets_available else "Zuerst `/ticket setup` öffnen.", inline=False)
+        e.add_field(name="⛏️ WebAdmin Rollen (Bewerbungen)", value=app_val if self.apps_available else "Zuerst `/bewerbung setup` öffnen.",   inline=False)
         return e
 
     def _rebuild(self):
@@ -174,14 +146,14 @@ class WebAdminSetupView(discord.ui.View):
 
         ticket_sel = discord.ui.RoleSelect(
             placeholder="🎫 WebAdmin-Rollen für Tickets wählen…",
-            min_values=0, max_values=10, row=0,
+            min_values=0, max_values=10, row=0, disabled=not self.tickets_available,
         )
         ticket_sel.callback = self._ticket_roles
         self.add_item(ticket_sel)
 
         app_sel = discord.ui.RoleSelect(
             placeholder="⛏️ WebAdmin-Rollen für Bewerbungen wählen…",
-            min_values=0, max_values=10, row=1,
+            min_values=0, max_values=10, row=1, disabled=not self.apps_available,
         )
         app_sel.callback = self._app_roles
         self.add_item(app_sel)
@@ -189,7 +161,7 @@ class WebAdminSetupView(discord.ui.View):
         save_btn = discord.ui.Button(
             label="💾 Speichern",
             style=discord.ButtonStyle.success,
-            row=2,
+            row=2, disabled=not (self.tickets_available or self.apps_available),
         )
         save_btn.callback = self._save
         self.add_item(save_btn)
@@ -209,29 +181,16 @@ class WebAdminSetupView(discord.ui.View):
             ticket_ids_str = ",".join(self.ticket_admin_ids)
             app_ids_str    = ",".join(self.app_admin_ids)
 
-            # Update ticket_servers if record exists
-            if supabase.table("ticket_servers").select("server_id")\
-                    .eq("server_id", self.guild_id).execute().data:
-                supabase.table("ticket_servers").update(
-                    {"web_admin_role_ids": ticket_ids_str}
-                ).eq("server_id", self.guild_id).execute()
-
-            # Update application_servers if record exists
-            if supabase.table("application_servers").select("server_id")\
-                    .eq("server_id", self.guild_id).execute().data:
-                supabase.table("application_servers").update(
-                    {"web_admin_role_ids": app_ids_str}
-                ).eq("server_id", self.guild_id).execute()
+            if self.tickets_available:
+                supabase.table("ticket_servers").update({"web_admin_role_ids": ticket_ids_str}).eq("server_id", self.guild_id).execute()
+            if self.apps_available:
+                supabase.table("application_servers").update({"web_admin_role_ids": app_ids_str}).eq("server_id", self.guild_id).execute()
 
             embed = self._build_embed()
             embed.title = "✅ WebAdmin-Einstellungen gespeichert!"
             embed.color = discord.Color.green()
-            for item in self.children:
-                item.disabled = True
-            await interaction.edit_original_response(embed=embed, view=self)
-            await interaction.followup.send(
-                "✅ WebAdmin-Rollen wurden gespeichert.", ephemeral=True
-            )
+            embed.description = None
+            await interaction.edit_original_response(embed=embed, view=None)
         except Exception as e:
             logger.error(f"[WebAdminSetupView._save] {e}")
             await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)
@@ -248,13 +207,18 @@ class WebCog(commands.Cog):
         description="Web System"
     )
 
+    @app_commands.command(name="setup", description="Öffne die Einrichtung für diesen Server")
+    @app_commands.guild_only()
+    async def server_setup(self, interaction: discord.Interaction):
+        await self.web_features.callback(self, interaction)
+
     @web.command(
         name="features",
         description="Öffne die zentrale Einrichtung und Bearbeitung aller Features"
     )
     async def web_features(self, interaction: discord.Interaction):
         """A single Discord entry point which keeps setup and later edits together."""
-        if not has_admin_rights(interaction):
+        if not interaction.guild_id or not has_admin_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -274,7 +238,7 @@ class WebCog(commands.Cog):
         description="Konfiguriere Web-Dashboard Berechtigungen (WebAdmin-Rollen)"
     )
     async def web_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not interaction.guild_id or not has_admin_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -283,7 +247,6 @@ class WebCog(commands.Cog):
         try:
             supabase  = get_supabase()
             server_id = str(interaction.guild_id)
-            guild     = interaction.guild
 
             # ── Load current WebAdmin IDs ─────────────────────────────────────
             def _parse(raw) -> list[str]:
@@ -305,125 +268,13 @@ class WebCog(commands.Cog):
                 app_cfg.data[0].get("web_admin_role_ids") if app_cfg.data else ""
             )
 
-            # ── Build overview embed ──────────────────────────────────────────
-            embed = discord.Embed(
-                title="🌐 Web-Dashboard Berechtigungen",
-                description=(
-                    "Übersicht aller Dashboard-Berechtigungen.\n\n"
-                    "**WebAdmins** können alles sehen.\n"
-                    "**Modul-Staff** sieht nur Tickets ihres Moduls.\n"
-                    "**Bewerbungs-Staff** sieht alle Bewerbungen.\n"
-                    "**Ticket-Ersteller / Bewerbungs-Ersteller** sehen ihre eigenen Einträge.\n"
-                    "**MBL** (env-var) sieht alles auf allen Servern."
-                ),
-                color=discord.Color.blurple(),
-            )
-
-            # WebAdmin roles (Tickets)
-            if current_ticket_admins:
-                mentions = [
-                    (guild.get_role(int(r)).mention if guild.get_role(int(r)) else f"<@&{r}>")
-                    for r in current_ticket_admins
-                ]
-                embed.add_field(
-                    name="👑 WebAdmin – Tickets (alle Tickets sehen)",
-                    value="\n".join(mentions),
-                    inline=False,
-                )
-            else:
-                embed.add_field(
-                    name="👑 WebAdmin – Tickets",
-                    value="*Keine WebAdmin-Rollen konfiguriert*",
-                    inline=False,
-                )
-
-            # WebAdmin roles (Applications)
-            if current_app_admins:
-                mentions = [
-                    (guild.get_role(int(r)).mention if guild.get_role(int(r)) else f"<@&{r}>")
-                    for r in current_app_admins
-                ]
-                embed.add_field(
-                    name="👑 WebAdmin – Bewerbungen (alle Bewerbungen sehen)",
-                    value="\n".join(mentions),
-                    inline=False,
-                )
-            else:
-                embed.add_field(
-                    name="👑 WebAdmin – Bewerbungen",
-                    value="*Keine WebAdmin-Rollen konfiguriert*",
-                    inline=False,
-                )
-
-            embed.add_field(name="\u200b", value="─" * 30, inline=False)
-
-            # Ticket module staff breakdown
-            modules = supabase.table("ticket_modules")\
-                .select("id, name, button_emoji")\
-                .eq("server_id", server_id)\
-                .execute().data or []
-
-            if modules:
-                embed.add_field(
-                    name="🎫 Ticket-Modul Berechtigungen",
-                    value="Jede Rolle sieht nur Tickets ihres Moduls.",
-                    inline=False,
-                )
-                for mod in modules:
-                    mod_roles = supabase.table("ticket_module_roles")\
-                        .select("role_id").eq("module_id", mod["id"]).execute().data or []
-                    emoji = mod.get("button_emoji") or "🎫"
-                    if str(emoji).startswith("<"):
-                        emoji = "🎫"
-                    if mod_roles:
-                        role_mentions = [
-                            (guild.get_role(int(r["role_id"])).mention
-                             if guild.get_role(int(r["role_id"])) else f"<@&{r['role_id']}>")
-                            for r in mod_roles
-                        ]
-                        value = "\n".join(role_mentions)
-                    else:
-                        value = "*Keine Staff-Rollen*"
-                    embed.add_field(name=f"{emoji} {mod['name']}", value=value, inline=True)
-            else:
-                embed.add_field(
-                    name="🎫 Ticket-Modul Berechtigungen",
-                    value="*Ticket-System nicht eingerichtet* – nutze `/ticket_setup`.",
-                    inline=False,
-                )
-
-            # Application staff
-            app_srv = supabase.table("application_servers")\
-                .select("staff_role_ids").eq("server_id", server_id).execute()
-            if app_srv.data and app_srv.data[0].get("staff_role_ids"):
-                raw = app_srv.data[0]["staff_role_ids"]
-                role_ids = _parse(raw)
-                if role_ids:
-                    role_mentions = [
-                        (guild.get_role(int(r)).mention if guild.get_role(int(r)) else f"<@&{r}>")
-                        for r in role_ids
-                    ]
-                    embed.add_field(
-                        name="⛏️ Bewerbungs-Staff (alle Bewerbungen sehen)",
-                        value="\n".join(role_mentions),
-                        inline=False,
-                    )
-            else:
-                embed.add_field(
-                    name="⛏️ Bewerbungs-Staff",
-                    value="*Bewerbungs-System nicht eingerichtet* – nutze `/bewerbung_setup`.",
-                    inline=False,
-                )
-
-            embed.set_footer(text=f"Server-ID: {server_id}")
-
-            # Send overview + WebAdmin setup view
             setup_view = WebAdminSetupView(
                 guild_id=interaction.guild_id,
                 current_ticket_admin_ids=current_ticket_admins,
                 current_app_admin_ids=current_app_admins,
+                tickets_available=bool(ticket_cfg.data), apps_available=bool(app_cfg.data),
             )
-            await interaction.followup.send(embed=embed, view=setup_view, ephemeral=True)
+            await interaction.followup.send(embed=setup_view._build_embed(), view=setup_view, ephemeral=True)
 
         except Exception as e:
             logger.error(f"[web_setup] {e}")

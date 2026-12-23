@@ -65,27 +65,30 @@
     .toast.err { border-left:3px solid var(--red); }
     .toast.warn { border-left:3px solid var(--orange); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">📷 Medien-Weiterleitung</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Medien-Weiterleitung</div>
     <div class="panel-sub">Bilder, Videos und Links aus anderen Kanälen werden automatisch in einen dedizierten Medienkanal weitergeleitet.</div>
 
     <div class="field">
-      <label>📺 Ziel-Kanal <span style="color:var(--red)">*</span></label>
+      <label for="cfg_image_channel">📺 Ziel-Kanal <span style="color:var(--red)">*</span></label>
       <select id="cfg_image_channel">
         <option value="">Lade Kanäle...</option>
       </select>
@@ -97,39 +100,39 @@
 
       <div class="toggle-row">
         <div class="toggle-info">
-          <div class="toggle-label">📷 Bilder weiterleiten</div>
+          <div class="toggle-label" id="cfg_images-label">📷 Bilder weiterleiten</div>
           <div class="toggle-sub">Bild-Anhänge aus anderen Kanälen</div>
         </div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg_images" checked><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" id="cfg_images" aria-labelledby="cfg_images-label" checked><span class="toggle-slider"></span></label>
       </div>
 
       <div class="toggle-row">
         <div class="toggle-info">
-          <div class="toggle-label">🎥 Videos weiterleiten</div>
+          <div class="toggle-label" id="cfg_videos-label">🎥 Videos weiterleiten</div>
           <div class="toggle-sub">Video-Anhänge (mp4, mov, …)</div>
         </div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg_videos" checked><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" id="cfg_videos" aria-labelledby="cfg_videos-label" checked><span class="toggle-slider"></span></label>
       </div>
 
       <div class="toggle-row">
         <div class="toggle-info">
-          <div class="toggle-label">▶️ YouTube-Links weiterleiten</div>
+          <div class="toggle-label" id="cfg_youtube-label">▶️ YouTube-Links weiterleiten</div>
           <div class="toggle-sub">YouTube-URLs mit Thumbnail und Metadaten</div>
         </div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg_youtube" checked><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" id="cfg_youtube" aria-labelledby="cfg_youtube-label" checked><span class="toggle-slider"></span></label>
       </div>
 
       <div class="toggle-row">
         <div class="toggle-info">
-          <div class="toggle-label">💜 Twitch-Clips weiterleiten</div>
+          <div class="toggle-label" id="cfg_twitch-label">💜 Twitch-Clips weiterleiten</div>
           <div class="toggle-sub">Clips von twitch.tv und clips.twitch.tv</div>
         </div>
-        <label class="toggle-switch"><input type="checkbox" id="cfg_twitch" checked><span class="toggle-slider"></span></label>
+        <label class="toggle-switch"><input type="checkbox" id="cfg_twitch" aria-labelledby="cfg_twitch-label" checked><span class="toggle-slider"></span></label>
       </div>
     </div>
 
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveConfig()">💾 Einstellungen speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)">💾 Einstellungen speichern</button>
     </div>
   </div>
 </div>
@@ -139,47 +142,30 @@ const SERVER_ID = {{ server_id | tojson }};
 let _channels = [];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const r  = await fetch(`/api/setup/guild/${SERVER_ID}/channels`);
-    const d  = await r.json();
-    _channels = (d.channels || []).filter(c => c.type === 0);
-    document.getElementById('cfg_image_channel').innerHTML =
-      '<option value="">📺 Ziel-Kanal wählen *</option>' +
-      _channels.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
-    await loadConfig();
-  } catch(e) {
-    toast('Fehler beim Laden der Kanäle', 'err');
-    console.error('init:', e);
-  }
+  const r  = await fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`);
+  const d  = await r.json();
+  _channels = (d.channels || []).filter(c => c.type === 0);
+  document.getElementById('cfg_image_channel').innerHTML =
+    '<option value="">📺 Ziel-Kanal wählen *</option>' +
+    _channels.map(c => `<option value="${esc(c.id)}">#${esc(c.name)}</option>`).join('');
+  await loadConfig();
 }
 
-function setSelectValue(id, val) {
-  if (!val) return;
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const trySet = () => { sel.value = val; };
-  trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-}
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/media/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-    if (d.config) {
-      const c = d.config;
-      setSelectValue('cfg_image_channel', c.image_channel_id);
-      if (c.forward_images !== undefined) document.getElementById('cfg_images').checked = c.forward_images !== false;
-      if (c.forward_videos !== undefined) document.getElementById('cfg_videos').checked = c.forward_videos !== false;
-      if (c.forward_youtube !== undefined) document.getElementById('cfg_youtube').checked = c.forward_youtube !== false;
-      if (c.forward_twitch !== undefined) document.getElementById('cfg_twitch').checked = c.forward_twitch !== false;
-    }
-  } catch(e) {
-    console.error('loadConfig:', e);
+  const r = await fetchSetup(`/api/setup/media/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+  if (d.config) {
+    const c = d.config;
+    selectSetupValue('cfg_image_channel', c.image_channel_id);
+    if (c.forward_images !== undefined) document.getElementById('cfg_images').checked = c.forward_images !== false;
+    if (c.forward_videos !== undefined) document.getElementById('cfg_videos').checked = c.forward_videos !== false;
+    if (c.forward_youtube !== undefined) document.getElementById('cfg_youtube').checked = c.forward_youtube !== false;
+    if (c.forward_twitch !== undefined) document.getElementById('cfg_twitch').checked = c.forward_twitch !== false;
   }
 }
 
@@ -214,7 +200,7 @@ function toast(msg, type='ok') {
   setTimeout(() => t.remove(), 3500);
 }
 
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

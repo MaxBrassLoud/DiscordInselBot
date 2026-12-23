@@ -129,47 +129,50 @@
 
     .info-callout { background: var(--bg-surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: var(--r-sm); padding: 10px 14px; font-size: 0.80rem; color: var(--text2); line-height: 1.6; margin-bottom: 16px; }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
+<body class="detail-body setup-editor">
 
-<div class="toast-container" id="toastContainer"></div>
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <!-- Topbar -->
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
       <path d="M15 18l-6-6 6-6"/>
     </svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">📋 Bewerbungs-System</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:25%"></div></div>
 
   <div class="setup-cols">
 
     <!-- ── Stepper ── -->
     <div class="stepper" id="stepper">
-      <div class="step-item active" id="step-nav-1" onclick="goStep(1)">
+      <div class="step-item active" id="step-nav-1">
         <div class="step-num"><span>1</span></div>
         <div class="step-label">Kanäle & Kategorie</div>
       </div>
       <div class="step-connector" id="conn-1"></div>
-      <div class="step-item" id="step-nav-2" onclick="goStep(2)">
+      <div class="step-item" id="step-nav-2">
         <div class="step-num"><span>2</span></div>
         <div class="step-label">Rollen</div>
       </div>
       <div class="step-connector" id="conn-2"></div>
-      <div class="step-item" id="step-nav-3" onclick="goStep(3)">
+      <div class="step-item" id="step-nav-3">
         <div class="step-num"><span>3</span></div>
         <div class="step-label">Texte & Optionen</div>
       </div>
       <div class="step-connector" id="conn-3"></div>
-      <div class="step-item" id="step-nav-4" onclick="goStep(4)">
+      <div class="step-item" id="step-nav-4">
         <div class="step-num"><span>4</span></div>
         <div class="step-label">Panel senden</div>
       </div>
@@ -184,7 +187,7 @@
         <div class="panel-sub">Wo soll der Bewerben-Button erscheinen und wo werden Bewerbungskanäle erstellt?</div>
 
         <div class="field">
-          <label>📢 Panel-Kanal <span style="color:var(--red)">*</span></label>
+          <label for="cfg_panel_channel">📢 Panel-Kanal <span style="color:var(--red)">*</span></label>
           <select id="cfg_panel_channel">
             <option value="">Lade Kanäle...</option>
           </select>
@@ -192,7 +195,7 @@
         </div>
 
         <div class="field">
-          <label>📁 Bewerbungs-Kategorie <span style="color:var(--red)">*</span></label>
+          <label for="cfg_category">📁 Bewerbungs-Kategorie <span style="color:var(--red)">*</span></label>
           <select id="cfg_category">
             <option value="">Lade Kategorien...</option>
           </select>
@@ -200,7 +203,7 @@
         </div>
 
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="step1Next()">Speichern & Weiter →</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, step1Next)">Speichern & Weiter →</button>
         </div>
       </div>
 
@@ -211,14 +214,14 @@
 
         <div class="field-row">
           <div class="field">
-            <label>🌱 Neulings-Rolle <span style="color:var(--red)">*</span></label>
+            <label for="cfg_newbie_role">🌱 Neulings-Rolle <span style="color:var(--red)">*</span></label>
             <select id="cfg_newbie_role">
               <option value="">Rolle wählen...</option>
             </select>
             <div class="field-hint">Automatisch beim Beitreten vergeben. Nur Neulings können sich bewerben.</div>
           </div>
           <div class="field">
-            <label>👥 Mitglieds-Rolle <span style="color:var(--red)">*</span></label>
+            <label for="cfg_member_role">👥 Mitglieds-Rolle <span style="color:var(--red)">*</span></label>
             <select id="cfg_member_role">
               <option value="">Rolle wählen...</option>
             </select>
@@ -245,7 +248,7 @@
         </div>
 
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="step2Next()">Weiter →</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, step2Next)">Weiter →</button>
           <button class="btn btn-outline" onclick="goStep(1)">← Zurück</button>
         </div>
       </div>
@@ -257,14 +260,14 @@
 
         <div class="field-row">
           <div class="field">
-            <label>📋 Log-Kanal (optional)</label>
+            <label for="cfg_log_channel">📋 Log-Kanal (optional)</label>
             <select id="cfg_log_channel">
               <option value="">(Kein Log-Kanal)</option>
             </select>
             <div class="field-hint">Links zu neuen und abgeschlossenen Bewerbungen.</div>
           </div>
           <div class="field">
-            <label>⛏️ MC-Namen Log-Kanal (optional)</label>
+            <label for="cfg_mc_log_channel">⛏️ MC-Namen Log-Kanal (optional)</label>
             <select id="cfg_mc_log_channel">
               <option value="">(Kein MC-Log)</option>
             </select>
@@ -273,23 +276,28 @@
         </div>
 
         <div class="field">
-          <label>⏳ Cooldown nach Ablehnung (Stunden)</label>
+          <label for="cfg_cooldown">⏳ Cooldown nach Ablehnung (Stunden)</label>
           <input type="number" id="cfg_cooldown" value="24" min="0" max="8760">
           <div class="field-hint">0 = kein Cooldown. Nach einer Ablehnung muss der User diese Zeit warten.</div>
         </div>
 
         <div class="field">
-          <label>💬 Text im Bewerbungsticket-Embed <span style="font-size:.68rem;color:var(--text3);">({player} = Discord-Mention, {mc} = Minecraft-Name)</span></label>
+          <label for="cfg_welcome">💬 Text im Bewerbungsticket-Embed <span style="font-size:.68rem;color:var(--text3);">({player} = Discord-Mention, {mc} = Minecraft-Name)</span></label>
           <textarea id="cfg_welcome" rows="4" placeholder="Willkommen {player}! ..."></textarea>
         </div>
 
         <div class="field">
-          <label>📌 Zusätzlicher Anweisungs-Text im Bewerbungskanal</label>
+          <label for="cfg_instruction">📌 Zusätzlicher Anweisungs-Text im Bewerbungskanal</label>
           <textarea id="cfg_instruction" rows="3" placeholder="📋 Willkommen! Schreibe hier deine Bewerbung..."></textarea>
         </div>
 
+        <div class="field">
+          <label for="cfg_acceptance">Nachricht bei Annahme</label>
+          <textarea id="cfg_acceptance" rows="3" maxlength="1000" placeholder="Glückwunsch {player}! Deine Bewerbung wurde angenommen."></textarea>
+        </div>
+
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="step3Next()">Weiter → Panel senden</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, step3Next)">Weiter → Panel senden</button>
           <button class="btn btn-outline" onclick="goStep(2)">← Zurück</button>
         </div>
       </div>
@@ -302,11 +310,11 @@
         <div class="summary-grid" id="summaryGrid"></div>
 
         <div class="field">
-          <label>📌 Panel-Titel</label>
+          <label for="panel_title">📌 Panel-Titel</label>
           <input type="text" id="panel_title" value="⛏️ Bewerbung einreichen">
         </div>
         <div class="field">
-          <label>📝 Panel-Text</label>
+          <label for="panel_desc">📝 Panel-Text</label>
           <textarea id="panel_desc" rows="3"></textarea>
         </div>
 
@@ -322,7 +330,7 @@
         </div>
 
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="sendPanel()">📤 Panel jetzt senden</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, sendPanel)">📤 Panel jetzt senden</button>
           <button class="btn btn-outline" onclick="goStep(3)">← Zurück</button>
         </div>
 
@@ -345,29 +353,19 @@ let _webAdminRoleIds = [];
 let _step = 1;
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    await Promise.all([loadChannelsAndRoles(), loadConfig()]);
-    updateProgress();
-  } catch(e) {
-    toast('Fehler beim Laden', 'err');
-    console.error('init:', e);
-  }
+  await loadChannelsAndRoles();
+  await loadConfig();
+  updateProgress();
 }
 
 async function loadChannelsAndRoles() {
-  try {
-    const [cr, rr] = await Promise.all([
-      fetch(`/api/setup/guild/${SERVER_ID}/channels`),
-      fetch(`/api/setup/guild/${SERVER_ID}/roles`),
-    ]);
-    const cd = await cr.json(); _channels = cd.channels || [];
-    const rd = await rr.json(); _roles    = rd.roles    || [];
-    fillSelects();
-  } catch(e) {
-    toast('Fehler beim Laden der Kanäle', 'err');
-    console.error('loadChannelsAndRoles:', e);
-  }
+  const [cr, rr] = await Promise.all([
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`),
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`),
+  ]);
+  const cd = await cr.json(); _channels = cd.channels || [];
+  const rd = await rr.json(); _roles    = rd.roles    || [];
+  fillSelects();
 }
 
 function fillSelects() {
@@ -398,59 +396,47 @@ function fillSelects() {
 }
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/applications/${SERVER_ID}`);
-    const d = await r.json();
+  const r = await fetchSetup(`/api/setup/applications/${SERVER_ID}`);
+  const d = await r.json();
 
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      q('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-
-    if (d.config) {
-      const c = d.config;
-      setTimeout(() => {
-        setVal('cfg_panel_channel',  c.panel_channel_id);
-        setVal('cfg_category',       c.category_id);
-        setVal('cfg_newbie_role',    c.newbie_role_id);
-        setVal('cfg_member_role',    c.member_role_id);
-        setVal('cfg_log_channel',    c.log_channel_id);
-        setVal('cfg_mc_log_channel', c.mc_log_channel_id);
-        if (c.rejection_cooldown_hours != null) q('cfg_cooldown').value = c.rejection_cooldown_hours;
-        if (c.welcome_message)     q('cfg_welcome').value     = c.welcome_message;
-        if (c.instruction_message) q('cfg_instruction').value = c.instruction_message;
-        if (c.panel_message)       q('panel_desc').value      = c.panel_message;
-      }, 150);
-
-      const rawStaff = c.staff_role_ids || '';
-      _staffRoleIds = typeof rawStaff === 'string'
-        ? rawStaff.split(',').map(r=>r.trim()).filter(Boolean)
-        : (rawStaff || []);
-      renderRoleChips('staff');
-
-      const rawWeb = c.web_admin_role_ids || '';
-      _webAdminRoleIds = typeof rawWeb === 'string'
-        ? rawWeb.split(',').map(r=>r.trim()).filter(Boolean)
-        : (rawWeb || []);
-      renderRoleChips('webAdmin');
-
-      if (c.panel_channel_id && c.category_id) goStep(2, false);
-    }
-
-    q('panel_desc').value = d.config?.panel_message || d.config?.welcome_message || 'Klicke auf den Button um deine Bewerbung einzureichen.';
-    buildPreview();
-  } catch(e) {
-    toast('Fehler beim Laden der Konfiguration', 'err');
-    console.error('loadConfig:', e);
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    q('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
   }
+
+  if (d.config) {
+    const c = d.config;
+    selectSetupValue('cfg_panel_channel',  c.panel_channel_id);
+    selectSetupValue('cfg_category',       c.category_id);
+    selectSetupValue('cfg_newbie_role',    c.newbie_role_id);
+    selectSetupValue('cfg_member_role',    c.member_role_id);
+    selectSetupValue('cfg_log_channel',    c.log_channel_id);
+    selectSetupValue('cfg_mc_log_channel', c.mc_log_channel_id);
+    if (c.rejection_cooldown_hours != null) q('cfg_cooldown').value = c.rejection_cooldown_hours;
+    if (c.welcome_message)     q('cfg_welcome').value     = c.welcome_message;
+    q('cfg_acceptance').value = c.acceptance_message || '';
+    if (c.instruction_message) q('cfg_instruction').value = c.instruction_message;
+    if (c.panel_message)       q('panel_desc').value      = c.panel_message;
+
+    const rawStaff = c.staff_role_ids || '';
+    _staffRoleIds = typeof rawStaff === 'string'
+      ? rawStaff.split(',').map(r=>r.trim()).filter(Boolean)
+      : (rawStaff || []);
+    renderRoleChips('staff');
+
+    const rawWeb = c.web_admin_role_ids || '';
+    _webAdminRoleIds = typeof rawWeb === 'string'
+      ? rawWeb.split(',').map(r=>r.trim()).filter(Boolean)
+      : (rawWeb || []);
+    renderRoleChips('webAdmin');
+
+    if (c.panel_channel_id && c.category_id) goStep(2);
+  }
+
+  q('panel_desc').value = d.config?.panel_message || d.config?.welcome_message || 'Klicke auf den Button um deine Bewerbung einzureichen.';
+  buildPreview();
 }
 
-function setVal(id, val) {
-  if (val) {
-    const trySet = () => { const el = q(id); if (el) el.value = val; };
-    trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-  }
-}
 
 function addRole(type, sel) {
   const val = sel.value; if (!val) return;
@@ -476,7 +462,7 @@ function renderRoleChips(type) {
   }).join('');
 }
 
-function goStep(n, animated=true) {
+function goStep(n) {
   document.querySelectorAll('.panel-card').forEach(el => el.classList.remove('active'));
   q(`step-${n}`).classList.add('active');
   for (let i = 1; i <= 4; i++) {
@@ -502,18 +488,19 @@ async function step1Next() {
   const cat   = q('cfg_category').value;
   if (!panel) { toast('Bitte Panel-Kanal auswählen', 'err'); return; }
   if (!cat)   { toast('Bitte Kategorie auswählen', 'err');   return; }
-  await saveConfig(); goStep(2);
+  if (await saveConfig()) goStep(2);
 }
 
 async function step2Next() {
   if (!q('cfg_newbie_role').value)  { toast('Bitte Neulings-Rolle wählen', 'err');  return; }
   if (!q('cfg_member_role').value)  { toast('Bitte Mitglieds-Rolle wählen', 'err'); return; }
   if (!_staffRoleIds.length)        { toast('Bitte mindestens eine Staff-Rolle wählen', 'err'); return; }
-  await saveConfig(); goStep(3);
+  if (await saveConfig()) goStep(3);
 }
 
 async function step3Next() {
-  await saveConfig(); goStep(4);
+  if (!q('cfg_cooldown').reportValidity()) return;
+  if (await saveConfig()) goStep(4);
 }
 
 async function saveConfig() {
@@ -529,6 +516,7 @@ async function saveConfig() {
     rejection_cooldown_hours: parseInt(q('cfg_cooldown').value || '24'),
     panel_message:            q('panel_desc').value,
     welcome_message:          q('cfg_welcome').value,
+    acceptance_message:       q('cfg_acceptance').value,
     instruction_message:      q('cfg_instruction').value,
   };
   try {
@@ -538,6 +526,7 @@ async function saveConfig() {
     const d = await r.json();
     if (!r.ok) { toast('Fehler: ' + (d.error || '?'), 'err'); return; }
     toast('Gespeichert ✓', 'ok');
+    return true;
   } catch(e) {
     toast('Netzwerkfehler: ' + e.message, 'err');
   }
@@ -612,7 +601,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'panel_title' || e.target.id === 'panel_desc') buildPreview();
 });
 
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

@@ -547,14 +547,8 @@ class ModerationSetupView(discord.ui.View):
 
     def _build_embed(self) -> discord.Embed:
         e = discord.Embed(
-            title="⚙️ Moderations-System Setup",
-            description=(
-                "Konfiguriere den Log-Kanal für alle Moderationsaktionen.\n\n"
-                "Folgende Ereignisse werden geloggt:\n"
-                "🔇 Timeout gesetzt (Bot-Command oder natives Discord)\n"
-                "🔓 Timeout aufgehoben\n⚠️ Verwarnungen\n👢 Kicks\n🔨 Bans / Entbannungen\n🎤 Voice-Kicks\n"
-                "📝 Grund und Moderator werden immer mitgeloggt."
-            ),
+            title="🛡️ Moderationsprotokoll einrichten",
+            description="Wähle den Kanal, in dem das Team Verwarnungen, Timeouts, Kicks und Bans mitlesen kann.",
             color=discord.Color.blurple(),
         )
         e.add_field(name="📋 Log-Kanal", value=f"<#{self.channel_id}>" if self.channel_id else "*Nicht gesetzt*", inline=False)
@@ -583,9 +577,8 @@ class ModerationSetupView(discord.ui.View):
         embed = self._build_embed()
         embed.title = "✅ Moderations-Setup gespeichert!"
         embed.color = discord.Color.green()
-        for item in self.children:
-            item.disabled = True
-        await interaction.response.edit_message(embed=embed, view=self)
+        embed.description = None
+        await interaction.response.edit_message(embed=embed, view=None)
 
 
 class TimeoutModeView(discord.ui.View):

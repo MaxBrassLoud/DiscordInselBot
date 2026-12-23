@@ -61,27 +61,30 @@
     .toast.err { border-left:3px solid var(--red); }
     .toast.warn { border-left:3px solid var(--orange); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">👋 Welcomer</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Willkommens- & Abschiedsnachrichten</div>
     <div class="panel-sub">Konfiguriere in welchem Kanal neue Mitglieder begrüßt und verabschiedet werden.</div>
 
     <div class="field">
-      <label>👋 Willkommens-Kanal</label>
+      <label for="cfg_welcome_channel">👋 Willkommens-Kanal</label>
       <select id="cfg_welcome_channel">
         <option value="">Lade Kanäle...</option>
       </select>
@@ -89,7 +92,7 @@
     </div>
 
     <div class="field">
-      <label>🚪 Abschied-Kanal</label>
+      <label for="cfg_goodbye_channel">🚪 Abschied-Kanal</label>
       <select id="cfg_goodbye_channel">
         <option value="">(Kein Abschied-Kanal)</option>
       </select>
@@ -98,28 +101,28 @@
 
     <div class="toggle-row">
       <div>
-        <div class="toggle-label">👋 Willkommensnachrichten</div>
+        <div class="toggle-label" id="cfg_welcome_enabled-label">👋 Willkommensnachrichten</div>
         <div class="toggle-sub">Neue Mitglieder werden automatisch begrüßt</div>
       </div>
       <label class="toggle-switch">
-        <input type="checkbox" id="cfg_welcome_enabled" checked>
+        <input type="checkbox" id="cfg_welcome_enabled" aria-labelledby="cfg_welcome_enabled-label" checked>
         <span class="toggle-slider"></span>
       </label>
     </div>
 
     <div class="toggle-row">
       <div>
-        <div class="toggle-label">🚪 Abschiedsnachrichten</div>
+        <div class="toggle-label" id="cfg_goodbye_enabled-label">🚪 Abschiedsnachrichten</div>
         <div class="toggle-sub">Austretende Mitglieder werden verabschiedet</div>
       </div>
       <label class="toggle-switch">
-        <input type="checkbox" id="cfg_goodbye_enabled" checked>
+        <input type="checkbox" id="cfg_goodbye_enabled" aria-labelledby="cfg_goodbye_enabled-label" checked>
         <span class="toggle-slider"></span>
       </label>
     </div>
 
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveConfig()">💾 Einstellungen speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)">💾 Einstellungen speichern</button>
     </div>
   </div>
 </div>
@@ -129,17 +132,11 @@ const SERVER_ID = {{ server_id | tojson }};
 let _channels = [];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const cr = await fetch(`/api/setup/guild/${SERVER_ID}/channels`);
-    const cd = await cr.json();
-    _channels = (cd.channels || []).filter(c => c.type === 0);
-    fillChannels();
-    await loadConfig();
-  } catch(e) {
-    toast('Fehler beim Laden der Kanäle', 'err');
-    console.error('init:', e);
-  }
+  const cr = await fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`);
+  const cd = await cr.json();
+  _channels = (cd.channels || []).filter(c => c.type === 0);
+  fillChannels();
+  await loadConfig();
 }
 
 function fillChannels() {
@@ -151,31 +148,20 @@ function fillChannels() {
   document.getElementById('cfg_goodbye_channel').innerHTML = opts;
 }
 
-function setSelectValue(id, val) {
-  if (!val) return;
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const trySet = () => { sel.value = val; };
-  trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-}
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/welcomer/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-    if (d.config) {
-      const c = d.config;
-      setSelectValue('cfg_welcome_channel', c.welcome_channel_id);
-      setSelectValue('cfg_goodbye_channel', c.goodbye_channel_id);
-      if (c.welcome_enabled !== undefined) document.getElementById('cfg_welcome_enabled').checked = c.welcome_enabled !== false;
-      if (c.goodbye_enabled !== undefined) document.getElementById('cfg_goodbye_enabled').checked = c.goodbye_enabled !== false;
-    }
-  } catch(e) {
-    console.error('loadConfig:', e);
+  const r = await fetchSetup(`/api/setup/welcomer/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+  if (d.config) {
+    const c = d.config;
+    selectSetupValue('cfg_welcome_channel', c.welcome_channel_id);
+    selectSetupValue('cfg_goodbye_channel', c.goodbye_channel_id);
+    if (c.welcome_enabled !== undefined) document.getElementById('cfg_welcome_enabled').checked = c.welcome_enabled !== false;
+    if (c.goodbye_enabled !== undefined) document.getElementById('cfg_goodbye_enabled').checked = c.goodbye_enabled !== false;
   }
 }
 
@@ -207,7 +193,7 @@ function toast(msg, type='ok') {
   setTimeout(() => t.remove(), 3500);
 }
 
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

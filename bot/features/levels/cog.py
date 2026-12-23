@@ -328,15 +328,9 @@ class LevelSetupView(discord.ui.View):
         self._rebuild()
 
     def _build_embed(self) -> discord.Embed:
-        e = discord.Embed(title="⚙️ Level-System Setup", color=discord.Color.from_rgb(74, 222, 128))
+        e = discord.Embed(title="⭐ Level-System einrichten", description="Schalte die XP-Vergabe ein oder aus. Levelmeldungen können in einem eigenen Kanal erscheinen.", color=discord.Color.from_rgb(74, 222, 128))
         e.add_field(name="📢 Level-Update Kanal", value=f"<#{self.channel_id}>" if self.channel_id else "*Nicht gesetzt*", inline=False)
         e.add_field(name="🔧 System", value="✅ Aktiv" if self.enabled else "❌ Deaktiviert", inline=True)
-        solo_text = "✅ Alleine XP" if VOICE_SOLO_XP_ENABLED else "👥 Nur mit anderen"
-        e.add_field(name="📊 Punkte-Übersicht",
-                    value=(f"💬 Nachricht → +1 XP (max 1×/Minute)\n"
-                           f"🎙️ Voice-Minute → +2 XP (nicht taub) [{solo_text}]\n"
-                           f"😄 Reaktion → +1 XP"),
-                    inline=False)
         return e
 
     def _rebuild(self):
@@ -370,9 +364,8 @@ class LevelSetupView(discord.ui.View):
         embed = self._build_embed()
         embed.title = "✅ Level-System gespeichert!"
         embed.color = discord.Color.green()
-        for item in self.children:
-            item.disabled = True
-        await interaction.response.edit_message(embed=embed, view=self)
+        embed.description = None
+        await interaction.response.edit_message(embed=embed, view=None)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # COG

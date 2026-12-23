@@ -1,273 +1,52 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>System Setup – Insel Bot</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Server einrichten – Insel Bot</title>
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
-  <style>
-    .setup-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 18px;
-      margin-top: 28px;
-    }
-    @media (max-width: 600px) {
-      .setup-grid { grid-template-columns: 1fr; }
-      .server-selector { flex-direction: column; align-items: stretch; }
-      .server-selector label { margin-bottom: 4px; }
-      .page-hero-title { font-size: 1.3rem; }
-    }
-    .setup-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--r-lg);
-      padding: 24px;
-      transition: all var(--mid);
-      cursor: pointer;
-      text-decoration: none !important;
-      display: block;
-      position: relative;
-      overflow: hidden;
-    }
-    .setup-card::before {
-      content: '';
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      height: 3px;
-      background: var(--green2);
-      opacity: 0;
-      transition: opacity var(--mid);
-    }
-    .setup-card:hover {
-      border-color: var(--green2);
-      transform: translateY(-3px);
-      box-shadow: 0 8px 32px rgba(0,0,0,0.4);
-    }
-    .setup-card:hover::before { opacity: 1; }
-    .setup-card.disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-      pointer-events: none;
-    }
-    .setup-card-icon {
-      width: 48px; height: 48px;
-      border-radius: var(--r);
-      background: var(--green-g2);
-      border: 1px solid rgba(74,222,128,0.2);
-      display: flex; align-items: center; justify-content: center;
-      font-size: 1.3rem;
-      margin-bottom: 14px;
-    }
-    .setup-card-title {
-      font-family: 'Rajdhani', sans-serif;
-      font-size: 1.05rem; font-weight: 700;
-      color: var(--text); margin-bottom: 6px;
-    }
-    .setup-card-desc { font-size: 0.82rem; color: var(--text2); line-height: 1.6; }
-    .setup-card-status {
-      display: inline-flex; align-items: center; gap: 5px;
-      margin-top: 12px; padding: 3px 9px;
-      border-radius: 20px; font-size: 0.68rem; font-weight: 700;
-    }
-    .status-ok   { background: rgba(74,222,128,0.1); color: var(--green); border: 1px solid rgba(74,222,128,0.2); }
-    .status-none { background: var(--bg-surface); color: var(--text3); border: 1px solid var(--border); }
-
-    .page-content { max-width: 1000px; margin: 0 auto; padding: 28px 22px; }
-    .page-hero { margin-bottom: 8px; }
-    .page-hero-title {
-      font-family: 'Rajdhani', sans-serif;
-      font-size: 1.6rem; font-weight: 700; color: var(--text); margin-bottom: 5px;
-    }
-    .page-hero-sub { font-size: 0.86rem; color: var(--text3); }
-
-    .server-selector {
-      display: flex; align-items: center; gap: 8px;
-      margin-bottom: 24px; padding: 12px 16px;
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-radius: var(--r-lg);
-    }
-    .server-selector label { font-size: 0.80rem; color: var(--text3); font-weight: 600; flex-shrink: 0; }
-    .server-selector select {
-      background: var(--bg-surface); border: 1px solid var(--border);
-      color: var(--text); font-family: 'Outfit', sans-serif;
-      font-size: 0.85rem; padding: 6px 10px; border-radius: var(--r-sm);
-      outline: none; cursor: pointer; flex: 1;
-    }
-    .server-selector select:focus { border-color: var(--green2); }
-    .server-selector select option { background: #1d2128; }
-
-    .no-admin-notice {
-      background: var(--bg-card); border: 1px solid var(--border);
-      border-left: 3px solid var(--orange); border-radius: var(--r-lg);
-      padding: 16px 18px; margin-top: 16px;
-      font-size: 0.83rem; color: var(--text2); line-height: 1.6;
-    }
-    .no-admin-notice strong { color: var(--orange); }
-
-    .section-divider {
-      font-size: 0.63rem; font-weight: 700; text-transform: uppercase;
-      letter-spacing: 0.1em; color: var(--text3); margin: 28px 0 12px;
-      display: flex; align-items: center; gap: 10px;
-    }
-    .section-divider::after {
-      content: ''; flex: 1; height: 1px; background: var(--border);
-    }
-  </style>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script defer src="{{ url_for('static', filename='js/setup-overview.js') }}"></script>
 </head>
 <body class="detail-body">
-
-<div class="detail-topbar">
-  <a href="/dashboard" class="back-link">
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-      <path d="M15 18l-6-6 6-6"/>
-    </svg>
-    Dashboard
-  </a>
-  <span class="topbar-sep">/</span>
-  <span class="topbar-title">System Setup</span>
+<header class="detail-topbar">
+  <a href="/dashboard" class="back-link">‹ Dashboard</a>
   <button type="button" class="theme-button" data-theme-toggle aria-pressed="false" style="margin-left:auto;"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span></button>
+</header>
+<main class="setup-directory">
+  <h1>Server einrichten</h1>
+  <p>Wähle deinen Discord-Server und öffne die Einstellungen einer Funktion.</p>
+  <div class="server-picker">
+    <label for="serverSelect">Discord-Server</label>
+    <select id="serverSelect" disabled><option>Server werden geladen …</option></select>
+    <button id="refreshServers" type="button">Aktualisieren</button>
+  </div>
+  <p id="directoryNotice" role="status"></p>
+  <div id="featureGroups" hidden>
+    {% for group, features in setup_groups.items() %}
+    <section>
+      <h2>{{ group }}</h2>
+      <div class="feature-list">
+        {% for f in features %}
+        {% if f.web %}
+        <a class="feature-entry" data-feature="{{ f.key }}" href="/dashboard/setup/{{ f.key }}">
+          <span class="feature-symbol" aria-hidden="true">{{ f.icon }}</span>
+          <div><strong>{{ f.name }}</strong><p>{{ f.description }}</p><small data-status></small></div>
+        </a>
+        {% else %}
+        <div class="feature-entry"><span class="feature-symbol" aria-hidden="true">{{ f.icon }}</span>
+          <div><strong>{{ f.name }}</strong><p>{{ f.description }}</p><small>In Discord · <code>{{ f.command }}</code></small></div>
+        </div>
+        {% endif %}
+        {% endfor %}
+      </div>
+    </section>
+    {% endfor %}
+  </div>
   {% if is_mbl %}
-  <div style="display:flex;gap:8px;align-items:center;">
-    <a href="/dashboard/voting-manager" class="back-link">Abstimmungen</a>
-    <a href="/dashboard/voting-creator" class="back-link">Creator</a>
-  </div>
+  <section><h2>Abstimmungen</h2><a href="/dashboard/voting-manager">Abstimmungen verwalten</a> · <a href="/dashboard/voting-creator">Abstimmung erstellen</a></section>
   {% endif %}
-</div>
-
-<div class="page-content setup-workspace">
-  <div class="page-hero">
-    <div><div class="page-hero-title">System Setup</div>
-    <div class="page-hero-sub">Ein Ort zum Einrichten <em>und</em> Bearbeiten aller Bot-Features. Wähle einen Server; jede Karte zeigt sofort, ob sie bereits konfiguriert ist.</div>
-    </div>
-  </div>
-
-  <div class="server-selector">
-    <label>Aktiver Server</label>
-    <select id="serverSelect" onchange="onServerChange(this.value)">
-      <option value="">Lade Server...</option>
-    </select>
-    <button onclick="refreshServers()" style="background:var(--bg-surface);border:1px solid var(--border);color:var(--text2);padding:6px 12px;border-radius:var(--r-sm);cursor:pointer;font-size:0.78rem;font-family:'Outfit',sans-serif;">Aktualisieren</button>
-  </div>
-
-  <div id="noAdminNotice" style="display:none;" class="no-admin-notice">
-    <strong>⚠️ Kein Server verfügbar</strong><br>
-    Du hast auf keinem der konfigurierten Server Administrator-Rechte.
-    Setup-Optionen sind nur für Server-Administratoren zugänglich.
-  </div>
-
-  <div id="setupContent" style="display:none;">
-    <div class="section-divider">Alle Features</div>
-    <div class="setup-grid" id="setupGrid"></div>
-  </div>
-</div>
-
-<script>
-let _serverId = '';
-const CAN_MANAGE_VOTING = {{ is_mbl | tojson }};
-
-async function refreshServers() {
-  // Cache leeren durch Session-Refresh
-  try {
-    await fetch('/api/debug/refresh_roles');
-  } catch(e) {}
-  await loadServers();
-}
-
-async function loadServers() {
-  const sel = document.getElementById('serverSelect');
-  sel.innerHTML = '<option value="">Lade Server...</option>';
-
-  try {
-    const r = await fetch('/api/setup/servers');
-    const d = await r.json();
-
-    if (!d.servers || d.servers.length === 0) {
-      sel.innerHTML = '<option value="">Keine Server mit Admin-Rechten gefunden</option>';
-      document.getElementById('noAdminNotice').style.display = '';
-      return;
-    }
-
-    sel.innerHTML = '<option value="">-- Server auswählen --</option>' +
-      d.servers.map(s => `<option value="${esc(s.server_id)}">${esc(s.name)}</option>`).join('');
-
-    const requestedServer = new URLSearchParams(window.location.search).get('server_id');
-    const selected = d.servers.find(s => s.server_id === requestedServer) ||
-      (d.servers.length === 1 ? d.servers[0] : null);
-    if (selected) {
-      sel.value = selected.server_id;
-      onServerChange(selected.server_id);
-    }
-  } catch(e) {
-    sel.innerHTML = '<option value="">Fehler beim Laden</option>';
-    console.error(e);
-  }
-}
-
-async function onServerChange(sid) {
-  _serverId = sid;
-  const content = document.getElementById('setupContent');
-  const notice  = document.getElementById('noAdminNotice');
-
-  if (!sid) {
-    content.style.display = 'none';
-    return;
-  }
-
-  notice.style.display  = 'none';
-  content.style.display = '';
-  document.getElementById('setupGrid').innerHTML = '<div class="setup-card"><div class="setup-card-desc">Status wird geladen…</div></div>';
-  let statuses = {};
-  try {
-    const r = await fetch(`/api/setup/status/${encodeURIComponent(sid)}`);
-    if (r.ok) statuses = (await r.json()).statuses || {};
-  } catch (e) { console.warn('Setup-Status konnte nicht geladen werden', e); }
-  if (_serverId === sid) renderSetupGrid(sid, statuses);
-}
-
-const FEATURES = [
-  ['tickets','🎫','Ticket-System','Module, Kanäle, Kategorien und das Panel verwalten.','tickets'],
-  ['applications','📋','Bewerbungs-System','Panel, Rollen, Texte und Cooldown konfigurieren.','applications'],
-  ['welcomer','👋','Willkommens-Nachrichten','Willkommen und Abschied gezielt aktivieren.','welcomer'],
-  ['media','📷','Medien-Weiterleitung','Medienkanal und einzelne Weiterleitungen steuern.','media'],
-  ['cc-insel','🌉','cc-insel Ticket-Anbindung','Neue Tickets an den Kartenserver melden.','cc-insel'],
-  ['cc-announcements','🔔','CC-Ankündigungen','Weitergeleitete Server-Nachrichten erkennen und Rollen pingen.','cc-announcements'],
-  ['voice','🎙️','Voice Channel Creator','Automatische Voice-Kanäle konfigurieren.','voice'],
-  ['moderation','🛡️','Moderation','Log-Kanal für Moderationsaktionen festlegen.','moderation'],
-  ['spieleabend','🎮','Spieleabende','Ping-Rolle, Kanal und Lösch-Rollen verwalten.','spieleabend'],
-  ['events','📅','Event-System','Ankündigungs-Kanal und berechtigte Rollen festlegen.','events'],
-  ['rollen','🏷️','Rollenvergabe','Selbstvergebbare Rollen-Module erstellen.','rollen'],
-  ['level','⭐','Level-System','XP-System und Level-Update-Kanal konfigurieren.','level'],
-  ['streamnotifications','📺','Stream-Benachrichtigungen','Accounts und Benachrichtigungs-Kanal verwalten.','streamnotifications'],
-  ['geburtstage','🎂','Geburtstage','Kanal für automatische Glückwünsche auswählen.','geburtstage'],
-  ['webdashboard','🌐','Web-Dashboard','WebAdmin-Rollen für Tickets und Bewerbungen vergeben.','webdashboard'],
-];
-
-if (CAN_MANAGE_VOTING) {
-  FEATURES.push(['voting','🗳️','Abstimmungen','Abstimmungen erstellen, starten, beenden und Ergebnisse verwalten.','voting-manager']);
-}
-
-function renderSetupGrid(sid, statuses) {
-  document.getElementById('setupGrid').innerHTML = FEATURES.map(([key, icon, title, description, path]) => {
-    const isGlobalTool = key === 'voting';
-    const configured = isGlobalTool || Boolean(statuses[key]);
-    const state = configured ? '✓ Eingerichtet · bearbeiten' : '○ Noch nicht eingerichtet';
-    const href = isGlobalTool ? '/dashboard/voting-manager' : `/dashboard/setup/${path}?server_id=${encodeURIComponent(sid)}`;
-    return `<a href="${href}" class="setup-card">
-      <div class="setup-card-icon">${icon}</div>
-      <div class="setup-card-title">${title}</div>
-      <div class="setup-card-desc">${description}</div>
-      <span class="setup-card-status ${configured ? 'status-ok' : 'status-none'}">${state}</span>
-    </a>`;
-  }).join('');
-}
-
-function esc(s) {
-  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-loadServers();
-</script>
+</main>
 </body>
 </html>

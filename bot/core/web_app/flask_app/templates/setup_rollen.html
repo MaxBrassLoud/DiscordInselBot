@@ -37,8 +37,6 @@
     .btn-outline { background:transparent; color:var(--text2); border:1px solid var(--border2); }
     .btn-outline:hover:not(:disabled) { border-color:var(--green2); color:var(--green2); }
     .btn:disabled { opacity:0.4; cursor:not-allowed; }
-    .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:9998; display:none; align-items:center; justify-content:center; }
-    .modal-overlay.open { display:flex; }
     .modal-box { background:var(--bg-card); border:1px solid var(--border2); border-radius:var(--r-xl); padding:28px 30px; width:100%; max-width:500px; max-height:90vh; overflow-y:auto; box-shadow:var(--shadow-xl); animation:fadeUp .2s ease both; }
     .modal-title { font-family:'Rajdhani',sans-serif; font-size:1.1rem; font-weight:700; color:var(--text); margin-bottom:18px; display:flex; align-items:center; justify-content:space-between; }
     .modal-close { background:none; border:none; color:var(--text3); cursor:pointer; font-size:1.2rem; padding:2px 6px; border-radius:4px; transition:color var(--fast); }
@@ -48,27 +46,29 @@
     .toast.ok  { border-left:3px solid var(--green2); }
     .toast.err { border-left:3px solid var(--red); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
-<div class="modal-overlay" id="moduleModal">
-  <div class="modal-box">
-    <div class="modal-title"><span id="modalTitle">Neues Modul</span><button class="modal-close" onclick="closeModal()">✕</button></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
+<dialog class="modal-box" id="moduleModal" aria-labelledby="modalTitle">
+    <div class="modal-title"><span id="modalTitle">Neues Modul</span><button class="modal-close" aria-label="Schließen" onclick="closeModal()">✕</button></div>
     <div id="modalBody"></div>
-  </div>
-</div>
+  <div id="modalFeedback" role="status"></div>
+</dialog>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">🏷️ Rollenvergabe</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Rollenvergabe einrichten</div>
     <div class="panel-sub">Erstelle Module mit Rollen die sich Mitglieder selbst holen können.</div>
@@ -89,26 +89,21 @@ let _modules = [];
 let _roles = [];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const rr = await fetch(`/api/setup/guild/${SERVER_ID}/roles`);
-    const rd = await rr.json();
-    _roles = rd.roles || [];
-    await loadModules();
-  } catch(e) { toast('Fehler beim Laden', 'err'); console.error('init:', e); }
+  const rr = await fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`);
+  const rd = await rr.json();
+  _roles = rd.roles || [];
+  await loadModules();
 }
 
 async function loadModules() {
-  try {
-    const r = await fetch(`/api/setup/rollen/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-    _modules = d.modules || [];
-    renderModules();
-  } catch(e) { console.error('loadModules:', e); }
+  const r = await fetchSetup(`/api/setup/rollen/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+  _modules = d.modules || [];
+  renderModules();
 }
 
 function renderModules() {
@@ -123,7 +118,7 @@ function renderModules() {
         <div class="module-item-meta">Rolle: @${esc(role?.name || m.role_id)} · ${esc(m.role_desc || '')}</div>
       </div>
       <div class="module-item-actions">
-        <button class="icon-btn" onclick="deleteModule(${m.id})">🗑️</button>
+        <button class="icon-btn" aria-label="Modul löschen" onclick="deleteModule(${m.id})">🗑️</button>
       </div>
     </div>`;
   }).join('');
@@ -133,18 +128,19 @@ function openAddModal() {
   document.getElementById('modalTitle').textContent = '➕ Neues Modul';
   document.getElementById('modalBody').innerHTML = `
     <div class="field-row">
-      <div class="field"><label>Anzeige-Name *</label><input type="text" id="mod_display" placeholder="z.B. Gaming"></div>
-      <div class="field"><label>Rolle *</label><select id="mod_role"><option value="">Rolle wählen...</option>${_roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="mod_display">Anzeige-Name *</label><input type="text" id="mod_display" placeholder="z.B. Gaming"></div>
+      <div class="field"><label for="mod_role">Rolle *</label><select id="mod_role"><option value="">Rolle wählen...</option>${_roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('')}</select></div>
     </div>
-    <div class="field"><label>Beschreibung</label><input type="text" id="mod_desc" placeholder="z.B. Für Gaming-Interessierte"></div>
+    <div class="field"><label for="mod_desc">Beschreibung</label><input type="text" id="mod_desc" placeholder="z.B. Für Gaming-Interessierte"></div>
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveModule()">💾 Speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveModule)">💾 Speichern</button>
       <button class="btn btn-outline" onclick="closeModal()">Abbrechen</button>
     </div>`;
-  document.getElementById('moduleModal').classList.add('open');
+  document.getElementById('moduleModal').showModal();
+  document.getElementById('modalFeedback').replaceChildren();
 }
 
-function closeModal() { document.getElementById('moduleModal').classList.remove('open'); }
+function closeModal() { document.getElementById('moduleModal').close(); }
 
 async function saveModule() {
   const display = document.getElementById('mod_display')?.value.trim();
@@ -180,9 +176,9 @@ function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'
 function toast(msg, type='ok') {
   const t = document.createElement('div'); t.className = `toast ${type}`;
   t.innerHTML = `<span>${type==='ok'?'✅':'❌'}</span><span>${esc(msg)}</span>`;
-  document.getElementById('toastContainer').appendChild(t); setTimeout(() => t.remove(), 3500);
+  document.getElementById(document.getElementById('moduleModal').open ? 'modalFeedback' : 'toastContainer').appendChild(t); setTimeout(() => t.remove(), 3500);
 }
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

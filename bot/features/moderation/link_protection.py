@@ -828,8 +828,8 @@ class LinkProtectionSetupView(discord.ui.View):
         allowed_channels = self.config.get("allowed_channel_ids", "")
 
         embed = discord.Embed(
-            title="⚙️ Link-Protection Setup",
-            color=discord.Color.green() if enabled else discord.Color.light_gray,  # FIX: .grey() statt .gray()
+            title="🔗 Linkschutz einrichten",
+            color=discord.Color.green() if enabled else discord.Color.light_gray(),
             timestamp=datetime.now(timezone.utc)
         )
         embed.add_field(name="Status", value="✅ Aktiviert" if enabled else "❌ Deaktiviert", inline=True)

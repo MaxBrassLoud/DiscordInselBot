@@ -89,16 +89,10 @@ class SetupMediaView(discord.ui.View):
     def _build_embed(self) -> discord.Embed:
         embed = discord.Embed(
             title="⚙️ Media-Weiterleitung Setup",
-            description="Wähle den Ziel-Kanal und aktiviere/deaktiviere die Features.",
+            description="Wähle den Zielkanal und schalte unten die Medienarten ein, die dort erscheinen sollen.",
             color=discord.Color.blurple()
         )
         embed.add_field(name="📺 Ziel-Kanal", value=f"<#{self.image_channel_id}>" if self.image_channel_id else "*Nicht ausgewählt*", inline=False)
-        embed.add_field(name="🔧 Features", value=(
-            f"📷 Bilder: {'✅ AN' if self.feature_images else '❌ AUS'}\n"
-            f"🎥 Videos: {'✅ AN' if self.feature_videos else '❌ AUS'}\n"
-            f"▶️ YouTube: {'✅ AN' if self.feature_youtube else '❌ AUS'}\n"
-            f"💜 Twitch: {'✅ AN' if self.feature_twitch else '❌ AUS'}"
-        ), inline=False)
         return embed
 
     async def channel_callback(self, interaction: discord.Interaction):
@@ -118,9 +112,10 @@ class SetupMediaView(discord.ui.View):
             embed = self._build_embed()
             embed.color = discord.Color.green()
             embed.title = "✅ Media-Setup gespeichert!"
-            for item in self.children:
-                item.disabled = True
-            await interaction.response.edit_message(embed=embed, view=self)
+            formats = [name for name, enabled in (("Bilder", self.feature_images), ("Videos", self.feature_videos),
+                       ("YouTube", self.feature_youtube), ("Twitch", self.feature_twitch)) if enabled]
+            embed.description = ", ".join(formats) if formats else "Alle Weiterleitungen sind ausgeschaltet."
+            await interaction.response.edit_message(embed=embed, view=None)
         except Exception as e:
             if interaction.response.is_done():
                 await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)

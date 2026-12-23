@@ -1,0 +1,43 @@
+.setup-directory { max-width: 68rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); color: var(--text); }
+.setup-directory h1 { font-size: clamp(1.7rem, 4vw, 2.5rem); letter-spacing: -.04em; }
+.setup-directory h2 { font-size: 1.18rem; margin: 2rem 0 .75rem; }
+.setup-directory p { color: var(--text2); line-height: 1.5; }
+.server-picker { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: 1rem; margin: 1.25rem 0 .75rem; border: 1px solid var(--border); background: var(--surface); border-radius: var(--r); }
+.server-picker label { font-weight: 650; }
+.server-picker select { flex: 1 1 12rem; min-width: 0; }
+.server-picker :is(select,button), .setup-notice button { background: var(--surface); border: 1px solid var(--border2); color: var(--text); font: inherit; border-radius: var(--r-sm); padding: .5rem .75rem; }
+.feature-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .65rem; }
+.feature-entry { min-width: 0; display: flex; gap: .8rem; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 1rem; text-decoration: none; color: var(--text); }
+a.feature-entry:hover { border-color: var(--primary); background: var(--bg-hover); }
+.feature-entry p { font-size: .86rem; margin: .25rem 0 .65rem; }
+.feature-entry small { color: var(--text2); }
+.feature-symbol { font-size: 1.3rem; }
+.setup-notice { max-width: 48rem; margin: 1rem auto; padding: .8rem 1rem; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
+.setup-notice button { margin-left: .5rem; }
+.setup-editor .setup-body[inert] { opacity: .55; }
+.setup-editor .field label { font-weight: 600; line-height: 1.45; font-family: inherit; font-size: .85rem; text-transform: none; letter-spacing: normal; color: var(--text2); }
+.setup-editor .field :is(select,input,textarea), .setup-editor .field-row > * { min-width: 0; max-width: 100%; }
+.setup-editor select option { background: var(--surface); color: var(--text); }
+.setup-editor .btn-primary, .setup-editor .save { background: var(--primary-hover); color: var(--on-primary); }
+.setup-editor .role-chip-del { color: var(--text2); }
+.setup-editor .toggle-switch:focus-within, .setup-editor :focus-visible, .setup-directory :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.setup-editor .detail-topbar { height: auto; min-height: 3.5rem; flex-wrap: wrap; gap: .5rem; padding-block: .5rem; }
+.setup-editor #topbarGuild, .setup-editor .module-item-info { min-width: 0; overflow-wrap: anywhere; }
+.setup-editor .step-item { cursor: default; }
+@media (max-width: 600px) {
+  .setup-editor .setup-body { padding: .8rem; }
+  .setup-editor .field-row, .setup-editor .summary-grid { grid-template-columns: minmax(0, 1fr); }
+  .setup-editor .step-connector { display: none; }
+  .setup-editor .stepper { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; }
+  .setup-editor .setup-cols { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .setup-editor .toast-container { left: .75rem; right: .75rem; bottom: .75rem; }
+  .setup-editor .toast { min-width: 0; overflow-wrap: anywhere; }
+}
+
+
+.role-access { min-width: 0; border: 1px solid var(--border); border-radius: var(--r); margin: 1rem 0; padding: .8rem 1rem; }
+.role-access legend { font-weight: 650; padding-inline: .3rem; }
+.role-access > div { max-height: 15rem; overflow: auto; }
+.role-access label { display: block; padding-block: .3rem; overflow-wrap: anywhere; }
+.setup-editor dialog.modal-box { margin: auto; width: min(94vw, 35rem); color: var(--text); }
+.setup-editor dialog::backdrop { background: rgb(0 0 0 / .55); }

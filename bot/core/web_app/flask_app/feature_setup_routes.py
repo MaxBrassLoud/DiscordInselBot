@@ -29,22 +29,18 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         server_roles = user.get("server_roles") or {}
         return server_id in server_roles
 
-    def _get_settings(sb_func, guild_id: str) -> dict:
-        try:
-            row = sb_func("settings").select("*").eq("guild_id", guild_id).execute()
-            return row.data[0] if row.data else {}
-        except Exception:
-            return {}
+    def _get_settings(sb, guild_id: str) -> dict:
+        row = sb.table("settings").select("*").eq("guild_id", guild_id).execute()
+        return row.data[0] if row.data else {}
 
-    def _upsert_settings(sb_func, guild_id: str, data: dict):
-        from bot.core.supabase_client import get_supabase
-        from bot.core.settings import build_settings_insert
-        sb = get_supabase()
+    def _upsert_settings(sb, guild_id: str, data: dict):
+        from bot.core.settings import build_settings_insert, invalidate_settings
         existing = sb.table("settings").select("id").eq("guild_id", guild_id).execute()
         if existing.data:
             sb.table("settings").update(data).eq("guild_id", guild_id).execute()
         else:
             sb.table("settings").insert(build_settings_insert(guild_id, data)).execute()
+        invalidate_settings(guild_id)
 
     # ══════════════════════════════════════════════════════════════════════════
     # MODERATION
@@ -135,6 +131,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             from bot.core.supabase_client import get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
+            if not body.get("ping_role_id") or not body.get("channel_id"):
+                return jsonify({"error": "Wähle einen Kanal und eine Ping-Rolle."}), 400
             _upsert_settings(sb, server_id, {
                 "ping_role_id":    body.get("ping_role_id") or None,
                 "channel_id":      body.get("channel_id") or None,
@@ -376,7 +374,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
                 "channel_id": body.get("channel_id") or None,
                 "enabled":    enabled if isinstance(enabled, bool) else str(enabled).lower() in {"1", "true", "on"},
             }
-            existing = sb.table("stream_notifications_config").select("id").eq("guild_id", server_id).execute()
+            existing = sb.table("stream_notifications_config").select("guild_id").eq("guild_id", server_id).execute()
             if existing.data:
                 sb.table("stream_notifications_config").update(data).eq("guild_id", server_id).execute()
             else:
@@ -458,6 +456,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             guild = _cached_guild(server_id)
             return jsonify({
                 "config": {
+                    "ticket_available": bool(t_row.data),
+                    "application_available": bool(a_row.data),
                     "ticket_web_admin_role_ids":    t_cfg.get("web_admin_role_ids", ""),
                     "application_web_admin_role_ids": a_cfg.get("web_admin_role_ids", ""),
                 },
@@ -476,17 +476,21 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             from bot.core.supabase_client import get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
-            role_ids = body.get("web_admin_role_ids") or ""
-
-            # In ticket_servers speichern
-            t_exists = sb.table("ticket_servers").select("server_id").eq("server_id", server_id).execute()
-            if t_exists.data:
-                sb.table("ticket_servers").update({"web_admin_role_ids": role_ids}).eq("server_id", server_id).execute()
-
-            # In application_servers speichern
-            a_exists = sb.table("application_servers").select("server_id").eq("server_id", server_id).execute()
-            if a_exists.data:
-                sb.table("application_servers").update({"web_admin_role_ids": role_ids}).eq("server_id", server_id).execute()
+            changes = []
+            for area in ("ticket", "application"):
+                key = f"{area}_web_admin_role_ids"
+                if key not in body and "web_admin_role_ids" not in body:
+                    continue
+                roles = body.get(key, body.get("web_admin_role_ids")) or ""
+                table = sb.table(f"{area}_servers")
+                if table.select("server_id").eq("server_id", server_id).execute().data:
+                    changes.append((table, roles))
+                elif key in body and roles:
+                    return jsonify({"error": "Richte zuerst das zugehörige System ein."}), 409
+            if not changes:
+                return jsonify({"error": "Richte zuerst Tickets oder Bewerbungen ein."}), 409
+            for table, roles in changes:
+                table.update({"web_admin_role_ids": roles}).eq("server_id", server_id).execute()
 
             return jsonify({"ok": True})
         except Exception as e:

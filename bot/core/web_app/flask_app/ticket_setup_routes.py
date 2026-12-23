@@ -13,6 +13,8 @@ from functools import wraps
 
 from flask import jsonify, request, render_template, session
 
+from bot.core.setup_catalog import SETUP_GROUPS
+
 BOT_TOKEN = os.getenv("DISCORD_TOKEN", "")
 MBL_ID    = os.getenv("MBL", "")
 
@@ -76,7 +78,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
     @login_required
     def setup_overview():
         user = session["user"]
-        return render_template("setup_overview.html", user=user, is_mbl=_is_mbl(user))
+        return render_template("setup_overview.html", user=user, is_mbl=_is_mbl(user), setup_groups=SETUP_GROUPS)
 
     # ── GET /dashboard/setup/tickets ─────────────────────────────────────────
     @app.route("/dashboard/setup/tickets")
@@ -118,11 +120,11 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         data = _bot_get(f"/guilds/{server_id}/channels")
-        if not data:
-            return jsonify({"channels": []})
+        if data is None:
+            return jsonify({"error": "Kanäle konnten nicht von Discord geladen werden."}), 502
         text_channels = [
-            {"id": c["id"], "name": c["name"], "type": c["type"], "parent_id": c.get("parent_id")}
-            for c in data if c["type"] in (0, 4, 5)
+            {"id": c["id"], "name": c["name"], "type": c["type"], "parent_id": c.get("parent_id"), "position": c.get("position", 0)}
+            for c in data if c["type"] in (0, 2, 4, 5)
         ]
         return jsonify({"channels": text_channels})
 
@@ -134,8 +136,8 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         data = _bot_get(f"/guilds/{server_id}/roles")
-        if not data:
-            return jsonify({"roles": []})
+        if data is None:
+            return jsonify({"error": "Rollen konnten nicht von Discord geladen werden."}), 502
         roles = [
             {"id": r["id"], "name": r["name"], "color": r.get("color", 0), "position": r.get("position", 0)}
             for r in sorted(data, key=lambda x: -x.get("position", 0))
@@ -408,12 +410,14 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "welcome_enabled":    bool(body.get("welcome_enabled", True)),
                 "goodbye_enabled":    bool(body.get("goodbye_enabled", True)),
             }
+            from bot.core.settings import invalidate_settings
             existing = sb.table("settings").select("id").eq("guild_id", server_id).execute()
             if existing.data:
                 sb.table("settings").update(data).eq("guild_id", server_id).execute()
             else:
                 from bot.core.settings import build_settings_insert
                 sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
+            invalidate_settings(server_id)
             return jsonify({"ok": True})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -457,12 +461,14 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "forward_youtube":  bool(body.get("forward_youtube", True)),
                 "forward_twitch":   bool(body.get("forward_twitch", True)),
             }
+            from bot.core.settings import invalidate_settings
             existing = sb.table("settings").select("id").eq("guild_id", server_id).execute()
             if existing.data:
                 sb.table("settings").update(data).eq("guild_id", server_id).execute()
             else:
                 from bot.core.settings import build_settings_insert
                 sb.table("settings").insert(build_settings_insert(server_id, data)).execute()
+            invalidate_settings(server_id)
             return jsonify({"ok": True})
         except Exception as e:
             return jsonify({"error": str(e)}), 500
@@ -588,44 +594,39 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             from bot.core.supabase_client import get_supabase
             sb = get_supabase()
 
-            def first(table: str, key: str = "guild_id") -> dict:
+            def first(table: str, key: str = "guild_id", columns: str = "*") -> dict | None:
                 try:
-                    result = sb.table(table).select("*").eq(key, server_id).limit(1).execute()
+                    result = sb.table(table).select(columns).eq(key, server_id).limit(1).execute()
                     return result.data[0] if result.data else {}
                 except Exception:
-                    return {}
+                    log.warning("Setup-Status für %s nicht verfügbar", table)
+                    return None
 
-            def exists(table: str, key: str = "guild_id") -> bool:
-                try:
-                    return bool(sb.table(table).select("id").eq(key, server_id).limit(1).execute().data)
-                except Exception:
-                    return False
+            def configured(row, *fields):
+                if row is None:
+                    return None
+                return any(row.get(field) for field in fields) if fields else bool(row)
 
             settings = first("settings")
             tickets = first("ticket_servers", "server_id")
             applications = first("application_servers", "server_id")
-            voice = first("voice_creator_config", "server_id")
-            stream = first("stream_notifications_config")
-            cc_insel = first("cc_insel_bridge_config", "server_id")
-
+            admin_roles = [configured(row, "web_admin_role_ids") for row in (tickets, applications)]
             statuses = {
-                "tickets": bool(tickets.get("panel_channel_id")),
-                "applications": bool(applications.get("panel_channel_id")),
-                "welcomer": bool(settings.get("welcome_channel_id") or settings.get("goodbye_channel_id")),
-                "media": bool(settings.get("image_channel_id")),
-                "voice": bool(voice),
-                "moderation": bool(settings.get("moderation_log_channel_id")),
-                "spieleabend": bool(settings.get("channel_id") or settings.get("ping_role_id")),
-                "events": bool(settings.get("event_channel_id")),
-                "rollen": exists("role_modules"),
-                "level": bool(settings.get("level_channel_id")),
-                "streamnotifications": bool(stream.get("channel_id")),
-                "geburtstage": bool(settings.get("birthday_channel_id")),
-                "webdashboard": bool(
-                    tickets.get("web_admin_role_ids") or applications.get("web_admin_role_ids")
-                ),
-                "cc-insel": bool(cc_insel.get("ticket_enabled") and cc_insel.get("endpoint_url")),
-                "cc-announcements": bool(first("cc_announcement_config", "server_id").get("enabled")),
+                "tickets": configured(tickets, "panel_channel_id"),
+                "applications": configured(applications, "panel_channel_id"),
+                "welcomer": configured(settings, "welcome_channel_id", "goodbye_channel_id"),
+                "media": configured(settings, "image_channel_id"),
+                "voice": configured(first("voice_creator_config", "server_id"), "channel_id"),
+                "moderation": configured(settings, "moderation_log_channel_id"),
+                "spieleabend": configured(settings, "channel_id", "ping_role_id"),
+                "events": configured(settings, "event_channel_id"),
+                "rollen": configured(first("role_modules", columns="role_id")),
+                "level": configured(settings, "level_channel_id"),
+                "streamnotifications": configured(first("stream_notifications_config")),
+                "geburtstage": configured(settings, "birthday_channel_id"),
+                "webdashboard": True if any(admin_roles) else (None if None in admin_roles else False),
+                "cc-insel": configured(first("cc_insel_bridge_config", "server_id", "endpoint_url")),
+                "cc-announcements": configured(first("cc_announcement_config", "server_id", "server_id")),
             }
             return jsonify({"statuses": statuses})
         except Exception as e:

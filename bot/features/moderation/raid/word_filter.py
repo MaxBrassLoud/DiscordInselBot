@@ -1092,35 +1092,11 @@ class WordFilterSetupView(discord.ui.View):
             value="ja" if config.get("delete_message") else "nein",
             inline=True,
         )
-        if self.page == 1:
-            embed.add_field(
-                name="Zahlen-Regel",
-                value=(
-                    "Ein verbotenes Zahlwort trifft nur, wenn es als "
-                    "eigenständige Zahl vorkommt. `123` trifft **nicht** in "
-                    "`1234`, `4123` oder `abc123`."
-                ),
-                inline=False,
-            )
-            embed.add_field(
-                name="Umgehungen",
-                value=(
-                    "Leetspeak (`b4d`), Homoglyphe (`bаd` mit kyrillischem а), "
-                    "Zeichenwiederholungen (`baaad`) und Trenner (`b.a.d`) "
-                    "werden pro Eintrag erkannt."
-                ),
-                inline=False,
-            )
-            if FIX_STICKER_BUG:
-                embed.add_field(
-                    name="Sticker-Fix",
-                    value=(
-                        "Sticker, Custom-Emojis und Mentions werden vor der "
-                        "Prüfung entfernt (`FIX_STICKER_BUG = True`)."
-                    ),
-                    inline=False,
-                )
-        else:
+        embed.description = (
+            "Lege fest, wie der Bot bei einem Treffer reagiert. Der Trockenlauf protokolliert Treffer."
+            if self.page == 1 else "Wähle die Kanäle und Rollen, die der Wortfilter überspringen soll."
+        )
+        if self.page == 2:
             embed.add_field(
                 name="Kanäle ohne Prüfung",
                 value="\n".join(

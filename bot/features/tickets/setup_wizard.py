@@ -6,7 +6,7 @@ Ersetzt den alten TicketSetupView in setup_views.py durch eine
 geführte, klar strukturierte Erfahrung.
 
 FLOW:
-  /ticket_setup
+  /ticket setup
     → Step 1: Panel-Kanal wählen
     → Step 2: Standard-Kategorie wählen
     → Step 3: Log-Kanal & Ping-Kanal (optional)
@@ -20,54 +20,14 @@ FLOW:
 from __future__ import annotations
 
 import discord
+from bot.features.setup_ui import add_dashboard_button, wizard_embed
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 
 logger = get_logger("tickets.wizard")
 
 MAX_MODULES = 10
-STEP_EMOJIS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"]
 
-
-def _step_bar(current: int, total: int = 5) -> str:
-    """Generates a visual step progress string."""
-    parts = []
-    for i in range(1, total + 1):
-        if i < current:
-            parts.append("✅")
-        elif i == current:
-            parts.append(f"**{STEP_EMOJIS[i-1]}**")
-        else:
-            parts.append("⬜")
-    return " ".join(parts)
-
-
-def _build_wizard_embed(
-    step: int,
-    title: str,
-    description: str,
-    fields: list[tuple[str, str, bool]] | None = None,
-    color: discord.Color | None = None,
-) -> discord.Embed:
-    embed = discord.Embed(
-        title=f"🎫 Ticket-Setup – Schritt {step}/5",
-        color=color or discord.Color.blurple(),
-    )
-    embed.add_field(
-        name="Fortschritt",
-        value=_step_bar(step),
-        inline=False,
-    )
-    embed.add_field(
-        name=f"{STEP_EMOJIS[step-1]} {title}",
-        value=description,
-        inline=False,
-    )
-    if fields:
-        for name, value, inline in fields:
-            embed.add_field(name=name, value=value, inline=inline)
-    embed.set_footer(text="Du kannst jederzeit neu konfigurieren mit /ticket_setup")
-    return embed
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -83,8 +43,6 @@ class WizardStep1View(discord.ui.View):
         self.bot      = bot
         self.state    = state  # shared state dict
 
-        web_url = f"Web-Setup verfügbar: Gehe zu `/dashboard/setup/tickets` im Browser."
-
         sel = discord.ui.ChannelSelect(
             placeholder="📢 Panel-Kanal auswählen (Pflicht)…",
             min_values=1, max_values=1,
@@ -94,17 +52,11 @@ class WizardStep1View(discord.ui.View):
         sel.callback = self._on_channel
         self.add_item(sel)
 
-        web_btn = discord.ui.Button(
-            label="🌐 Stattdessen im Browser einrichten",
-            style=discord.ButtonStyle.secondary,
-            row=1,
-        )
-        web_btn.callback = self._on_web
-        self.add_item(web_btn)
+        add_dashboard_button(self, "tickets", self.guild_id, row=1)
 
     def build_embed(self) -> discord.Embed:
         current = self.state.get("panel_channel_id")
-        return _build_wizard_embed(
+        return wizard_embed("Tickets", total=5,
             step=1,
             title="Panel-Kanal wählen",
             description=(
@@ -123,21 +75,6 @@ class WizardStep1View(discord.ui.View):
         self.state["panel_channel_id"] = interaction.data["values"][0]
         view = WizardStep2View(self.guild_id, self.bot, self.state)
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
-
-    async def _on_web(self, interaction: discord.Interaction):
-        import os
-        web_base = os.getenv("WEB_BASE_URL", "http://localhost:5000")
-        embed = discord.Embed(
-            title="🌐 Web-Setup",
-            description=(
-                f"Das Ticket-System kann auch vollständig im Browser eingerichtet werden:\n\n"
-                f"**[→ {web_base}/dashboard/setup/tickets]"
-                f"({web_base}/dashboard/setup/tickets)**\n\n"
-                "Logge dich mit deinem Discord-Account ein und folge dem geführten Setup."
-            ),
-            color=discord.Color.blurple(),
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -166,7 +103,7 @@ class WizardStep2View(discord.ui.View):
 
     def build_embed(self) -> discord.Embed:
         current = self.state.get("category_id")
-        return _build_wizard_embed(
+        return wizard_embed("Tickets", total=5,
             step=2,
             title="Kategorie wählen",
             description=(
@@ -238,7 +175,7 @@ class WizardStep3View(discord.ui.View):
     def build_embed(self) -> discord.Embed:
         log_id  = self.state.get("log_channel_id")
         ping_id = self.state.get("staff_ping_channel_id")
-        return _build_wizard_embed(
+        return wizard_embed("Tickets", total=5,
             step=3,
             title="Log- & Benachrichtigungs-Kanäle (optional)",
             description=(
@@ -264,12 +201,6 @@ class WizardStep3View(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_next(self, interaction: discord.Interaction):
-        # Save server config to DB
-        try:
-            await _save_server_config(self.guild_id, self.state)
-        except Exception as e:
-            await interaction.response.send_message(f"❌ Fehler beim Speichern: {e}", ephemeral=True)
-            return
         view = WizardStep4View(self.guild_id, self.bot, self.state)
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
@@ -283,12 +214,11 @@ class WizardStep3View(discord.ui.View):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class WizardStep4View(discord.ui.View):
-    def __init__(self, guild_id: int, bot: discord.Client, state: dict, original_interaction: discord.Interaction | None = None):
+    def __init__(self, guild_id: int, bot: discord.Client, state: dict):
         super().__init__(timeout=300)
         self.guild_id             = str(guild_id)
         self.bot                  = bot
         self.state                = state
-        self._original_interaction = original_interaction  # stored so sub-views can refresh the main message
         self._rebuild()
 
     def _rebuild(self):
@@ -332,13 +262,13 @@ class WizardStep4View(discord.ui.View):
             for m in mods
         ) if mods else "*Noch keine Module*"
 
-        return _build_wizard_embed(
+        return wizard_embed("Tickets", total=5,
             step=4,
             title="Ticket-Module hinzufügen",
             description=(
                 "Füge die **Kategorien** hinzu für die Tickets erstellt werden können.\n\n"
                 "Beispiele: `🔧 Support`, `💰 Kauf/Verkauf`, `📋 Bewerbung`\n\n"
-                "Jedes Modul bekommt einen eigenen Button. Füge mindestens **1 Modul** hinzu."
+                "Mitglieder wählen nach dem Öffnen des Panels ein Modul. Füge mindestens ein Modul hinzu."
             ),
             fields=[
                 (f"Module ({len(mods)}/{MAX_MODULES})", mod_text, False),
@@ -346,9 +276,6 @@ class WizardStep4View(discord.ui.View):
         )
 
     async def _on_add(self, interaction: discord.Interaction):
-        # Store the interaction token so WizardModuleRolePicker can refresh this message
-        # Each new interaction replaces the previous token
-        self._original_interaction = interaction
         modal = WizardModuleModal(self)
         await interaction.response.send_modal(modal)
 
@@ -361,7 +288,7 @@ class WizardStep4View(discord.ui.View):
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_next(self, interaction: discord.Interaction):
-        view = WizardStep5View(self.guild_id, self.bot, self.state, original_interaction=interaction)
+        view = WizardStep5View(self.guild_id, self.bot, self.state)
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
     async def _on_back(self, interaction: discord.Interaction):
@@ -373,7 +300,7 @@ class WizardModuleModal(discord.ui.Modal, title="Ticket-Modul hinzufügen"):
     mod_name     = discord.ui.TextInput(label="Modul-Name", placeholder="z.B. Support", required=True, max_length=50)
     mod_desc     = discord.ui.TextInput(label="Kurze Beschreibung", placeholder="z.B. Hilfe bei Problemen", required=True, max_length=200)
     mod_question = discord.ui.TextInput(
-        label="Was soll der User beschreiben?",
+        label="Frage beim Öffnen eines Tickets",
         style=discord.TextStyle.paragraph,
         placeholder="z.B. Beschreibe dein Anliegen so detailliert wie möglich.",
         required=True, max_length=300,
@@ -382,7 +309,7 @@ class WizardModuleModal(discord.ui.Modal, title="Ticket-Modul hinzufügen"):
         label="Button-Emoji (optional)", placeholder="🎫", required=False, max_length=100
     )
     mod_max      = discord.ui.TextInput(
-        label="Max. offene Tickets pro User", placeholder="1", required=True, max_length=2, default="1"
+        label="Offene Tickets pro Mitglied (1–99)", placeholder="1", required=True, max_length=2, default="1"
     )
 
     def __init__(self, parent_view: WizardStep4View):
@@ -391,9 +318,12 @@ class WizardModuleModal(discord.ui.Modal, title="Ticket-Modul hinzufügen"):
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
-            max_t = max(1, int(self.mod_max.value))
+            max_t = int(self.mod_max.value)
+            if not 1 <= max_t <= 99:
+                raise ValueError
         except ValueError:
-            max_t = 1
+            await interaction.response.send_message("Gib eine Anzahl von 1 bis 99 ein. Öffne das Modulformular erneut.", ephemeral=True)
+            return
 
         raw_emoji = self.mod_emoji.value.strip() or "🎫"
 
@@ -407,14 +337,7 @@ class WizardModuleModal(discord.ui.Modal, title="Ticket-Modul hinzufügen"):
             "category_id":    None,
         }
         view = WizardModuleRolePicker(mod_data=mod_data, parent_view=self.parent)
-        # Respond to the modal interaction with an ephemeral message
-        await interaction.response.send_message(
-            embed=_module_role_embed(mod_data),
-            view=view,
-            ephemeral=True,
-        )
-        # Store this followup message reference so confirm can edit it
-        view._sub_message_interaction = interaction
+        await interaction.response.edit_message(embed=_module_role_embed(mod_data), view=view)
 
 
 def _module_role_embed(mod_data: dict) -> discord.Embed:
@@ -462,7 +385,7 @@ class WizardModuleRolePicker(discord.ui.View):
         self.add_item(cat_sel)
 
         self._confirm = discord.ui.Button(
-            label="✅ Modul speichern",
+            label="Modul übernehmen",
             style=discord.ButtonStyle.success,
             disabled=True,
             row=2,
@@ -481,44 +404,13 @@ class WizardModuleRolePicker(discord.ui.View):
         await interaction.response.edit_message(embed=_module_role_embed(self.mod_data), view=self)
 
     async def _on_confirm(self, interaction: discord.Interaction):
-        # Add module to parent state
-        mods = self.parent_view.state.setdefault("modules", [])
-        mods.append(self.mod_data)
+        self.parent_view.state["modules"].append(self.mod_data)
         self.parent_view._rebuild()
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
 
-        # 1. Edit the sub (ephemeral) message to show success
-        await interaction.response.edit_message(
-            embed=discord.Embed(
-                title=f"✅ Modul gespeichert: {self.mod_data['name']}",
-                description=(
-                    f"Das Modul **{self.mod_data['name']}** wurde hinzugefügt.\n"
-                    f"Schließe diese Nachricht – die Modulliste wurde aktualisiert."
-                ),
-                color=discord.Color.green(),
-            ),
-            view=None,
-        )
-
-        # 2. Refresh the MAIN wizard message via the stored original_interaction
-        # The parent_view._original_interaction was set when the user pressed "➕ Modul hinzufügen"
-        orig = self.parent_view._original_interaction
-        if orig is not None:
-            try:
-                await orig.edit_original_response(
-                    embed=self.parent_view.build_embed(),
-                    view=self.parent_view,
-                )
-            except Exception as e:
-                logger.warning(f"[wizard] Hauptnachricht konnte nicht aktualisiert werden: {e}")
-                # Fallback: send a followup telling user to click "➕" again to see updated list
-                try:
-                    await interaction.followup.send(
-                        f"✅ **{self.mod_data['name']}** hinzugefügt! "
-                        "Die Übersicht wird beim nächsten Klick aktualisiert.",
-                        ephemeral=True,
-                    )
-                except Exception:
-                    pass
+    @discord.ui.button(label="Modul verwerfen", style=discord.ButtonStyle.secondary, row=2)
+    async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.edit_message(embed=self.parent_view.build_embed(), view=self.parent_view)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -526,12 +418,11 @@ class WizardModuleRolePicker(discord.ui.View):
 # ══════════════════════════════════════════════════════════════════════════════
 
 class WizardStep5View(discord.ui.View):
-    def __init__(self, guild_id: int, bot: discord.Client, state: dict, original_interaction: discord.Interaction | None = None):
+    def __init__(self, guild_id: int, bot: discord.Client, state: dict):
         super().__init__(timeout=300)
         self.guild_id             = str(guild_id)
         self.bot                  = bot
         self.state                = state
-        self._original_interaction = original_interaction
         self._rebuild()
 
     def _rebuild(self):
@@ -545,13 +436,7 @@ class WizardStep5View(discord.ui.View):
         finish_btn.callback = self._on_finish
         self.add_item(finish_btn)
 
-        web_btn = discord.ui.Button(
-            label="🌐 Im Browser verfeinern",
-            style=discord.ButtonStyle.secondary,
-            row=0,
-        )
-        web_btn.callback = self._on_web
-        self.add_item(web_btn)
+        add_dashboard_button(self, "tickets", self.guild_id, row=0)
 
         back = discord.ui.Button(label="← Zurück", style=discord.ButtonStyle.secondary, row=1)
         back.callback = self._on_back
@@ -563,13 +448,13 @@ class WizardStep5View(discord.ui.View):
             f"{m.get('button_emoji','🎫')} **{m['name']}** ({len(m.get('staff_role_ids',[]))} Staff-Rollen)"
             for m in mods
         )
-        return _build_wizard_embed(
+        return wizard_embed("Tickets", total=5,
             step=5,
             title="Alles bereit – Setup abschließen",
             description=(
                 "Überprüfe deine Konfiguration und klicke auf **Setup abschließen** um das Panel zu senden.\n\n"
                 "Das Ticket-Panel wird in deinen konfigurierten Panel-Kanal gesendet.\n"
-                "Du kannst das Setup jederzeit über `/ticket_bearbeiten` oder das Web-Dashboard anpassen."
+                "Du kannst das Setup jederzeit über `/ticket bearbeiten` oder das Web-Dashboard anpassen."
             ),
             fields=[
                 ("📢 Panel-Kanal",    f"<#{self.state.get('panel_channel_id','?')}>",                True),
@@ -595,34 +480,19 @@ class WizardStep5View(discord.ui.View):
             await _save_server_config(guild_id, state)
 
             # ── Save modules ──────────────────────────────────────────────────
-            old_mods = supabase.table("ticket_modules").select("id").eq("server_id", guild_id).execute()
-            for mod in (old_mods.data or []):
-                supabase.table("ticket_module_roles").delete().eq("module_id", mod["id"]).execute()
-            supabase.table("ticket_modules").delete().eq("server_id", guild_id).execute()
+            for mod in state["modules"]:
+                if not mod.get("id"):
+                    values = {key: mod[key] for key in ("name", "description", "max_tickets", "modal_question", "button_emoji")}
+                    values.update(server_id=guild_id, category_id=mod.get("category_id") or state["category_id"])
+                    result = supabase.table("ticket_modules").insert(values).execute()
+                    mod["id"] = result.data[0]["id"]
+                existing = supabase.table("ticket_module_roles").select("role_id").eq("module_id", mod["id"]).execute()
+                assigned = {str(row["role_id"]) for row in existing.data}
+                missing = [{"module_id": mod["id"], "role_id": role} for role in mod["staff_role_ids"] if role not in assigned]
+                if missing:
+                    supabase.table("ticket_module_roles").insert(missing).execute()
 
-            db_modules = []
-            for mod in state.get("modules", []):
-                effective_cat = mod.get("category_id") or state.get("category_id")
-                result = supabase.table("ticket_modules").insert({
-                    "server_id":      guild_id,
-                    "name":           mod["name"],
-                    "description":    mod["description"],
-                    "max_tickets":    mod["max_tickets"],
-                    "modal_question": mod["modal_question"],
-                    "button_emoji":   mod.get("button_emoji", "🎫"),
-                    "category_id":    effective_cat,
-                }).execute()
-
-                if result.data:
-                    mod_id = result.data[0]["id"]
-                    mod["id"] = mod_id
-                    mod["effective_category"] = effective_cat
-                    for role_id in mod.get("staff_role_ids", []):
-                        supabase.table("ticket_module_roles").insert({
-                            "module_id": mod_id, "role_id": str(role_id)
-                        }).execute()
-                    db_modules.append(mod)
-
+            db_modules = supabase.table("ticket_modules").select("*").eq("server_id", guild_id).execute().data
             # ── Send panel ────────────────────────────────────────────────────
             panel_channel = guild.get_channel(int(state["panel_channel_id"]))
             if not panel_channel:
@@ -639,44 +509,28 @@ class WizardStep5View(discord.ui.View):
             }).eq("server_id", guild_id).execute()
 
             # ── Success ───────────────────────────────────────────────────────
-            import os
-            web_base = os.getenv("WEB_BASE_URL", "http://localhost:5000")
             success_embed = discord.Embed(
                 title="🎉 Ticket-System eingerichtet!",
                 description=(
                     f"✅ Panel in <#{state['panel_channel_id']}> gesendet!\n\n"
                     f"**{len(db_modules)} Module** wurden konfiguriert.\n\n"
                     f"Mitglieder können jetzt Tickets erstellen.\n\n"
-                    f"**Tipp:** Über das Web-Dashboard kannst du alles jederzeit anpassen:\n"
-                    f"[→ {web_base}/dashboard/setup/tickets]({web_base}/dashboard/setup/tickets)"
+                    "Änderungen sind über `/ticket bearbeiten` möglich."
                 ),
                 color=discord.Color.green(),
             )
             success_embed.set_footer(text="Ticket-System by Insel Bot")
             for item in self.children:
                 item.disabled = True
-            await interaction.edit_original_response(embed=success_embed, view=self)
+            await interaction.edit_original_response(embed=success_embed, view=None)
 
         except Exception as e:
             logger.error(f"[WizardStep5] {e}")
             await interaction.followup.send(f"❌ Fehler: {e}", ephemeral=True)
 
-    async def _on_web(self, interaction: discord.Interaction):
-        import os
-        web_base = os.getenv("WEB_BASE_URL", "http://localhost:5000")
-        embed = discord.Embed(
-            title="🌐 Web-Setup",
-            description=(
-                f"Verfeinere das Setup im Browser:\n\n"
-                f"**[→ {web_base}/dashboard/setup/tickets?server_id={interaction.guild_id}]"
-                f"({web_base}/dashboard/setup/tickets?server_id={interaction.guild_id})**"
-            ),
-            color=discord.Color.blurple(),
-        )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _on_back(self, interaction: discord.Interaction):
-        view = WizardStep4View(self.guild_id, self.bot, self.state, original_interaction=interaction)
+        view = WizardStep4View(self.guild_id, self.bot, self.state)
         await interaction.response.edit_message(embed=view.build_embed(), view=view)
 
 
@@ -733,8 +587,6 @@ async def start_ticket_wizard(
         bot=bot,
         state=state,
     )
-    # Store original interaction so steps can update the original message
-    view._original_interaction = interaction
 
     await interaction.response.send_message(
         embed=view.build_embed(),

@@ -1,0 +1,6 @@
+<div class="setup-notice" id="setupNotice" role="status">
+  <span>{% if server_id %}Einstellungen werden geladen …{% else %}Wähle zuerst einen Server in der Übersicht.{% endif %}</span>
+  <button type="button" hidden onclick="location.reload()">Erneut laden</button>
+  {% if not server_id %}<a href="/dashboard/setup">Zur Serverauswahl</a>{% endif %}
+</div>
+

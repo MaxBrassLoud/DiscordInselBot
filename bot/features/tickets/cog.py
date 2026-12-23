@@ -218,6 +218,10 @@ class TicketsCog(commands.Cog):
         existing = supabase.table("ticket_servers").select("*").eq("server_id", str(interaction.guild_id)).execute()
         existing_config = existing.data[0] if existing.data else None
 
+        if existing_config and supabase.table("ticket_modules").select("id").eq("server_id", str(interaction.guild_id)).limit(1).execute().data:
+            await self.ticket_bearbeiten.callback(self, interaction)
+            return
+
         await start_ticket_wizard(
             interaction=interaction,
             bot=self.bot,
@@ -236,32 +240,20 @@ class TicketsCog(commands.Cog):
             return
 
         from .ticket_edit_views import TicketEditMainView
-        import os
 
         supabase = get_supabase()
         srv = supabase.table("ticket_servers").select("server_id").eq("server_id", str(interaction.guild_id)).execute()
         if not srv.data:
-            await interaction.response.send_message(
-                "❌ Das Ticket-System ist noch nicht eingerichtet. Nutze zuerst `/ticket_setup`.",
-                ephemeral=True,
-            )
+            await self.ticket_setup.callback(self, interaction)
             return
-
-        web_base = os.getenv("WEB_BASE_URL", "http://localhost:5000")
 
         view = TicketEditMainView(guild_id=interaction.guild_id, bot=self.bot)
         view._original_interaction = interaction
 
         # Embed erweitert um Web-Link
         embed = view.build_embed()
-        embed.add_field(
-            name="🌐 Web-Dashboard",
-            value=(
-                f"[→ Ticket-Setup im Browser öffnen]"
-                f"({web_base}/dashboard/setup/tickets?server_id={interaction.guild_id})"
-            ),
-            inline=False,
-        )
+        from bot.features.setup_ui import add_dashboard_button
+        add_dashboard_button(view, "tickets", str(interaction.guild_id), row=None)
 
         await interaction.response.send_message(
             embed=embed, view=view, ephemeral=True

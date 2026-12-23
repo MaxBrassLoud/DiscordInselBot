@@ -330,31 +330,19 @@ class ApplicationsCog(commands.Cog):
             return
 
         from bot.core.supabase_client import get_supabase
-        import os
 
         sb = get_supabase()
         if not sb.table("application_servers").select("server_id") \
                 .eq("server_id", str(interaction.guild_id)).execute().data:
-            await interaction.response.send_message(
-                "❌ Das Bewerbungs-System ist noch nicht eingerichtet.\n"
-                "Nutze zuerst `/bewerbung_setup`.", ephemeral=True
-            )
+            await self.bewerbung_setup.callback(self, interaction)
             return
-
-        web_base = os.getenv("WEB_BASE_URL", "http://localhost:5000")
 
         view = AppEditMainView(guild_id=interaction.guild_id, bot=self.bot)
         view._original_interaction = interaction
 
         embed = view.build_embed()
-        embed.add_field(
-            name="🌐 Web-Dashboard",
-            value=(
-                f"[→ Bewerbungs-Setup im Browser öffnen]"
-                f"({web_base}/dashboard/setup/applications?server_id={interaction.guild_id})"
-            ),
-            inline=False,
-        )
+        from bot.features.setup_ui import add_dashboard_button
+        add_dashboard_button(view, "applications", str(interaction.guild_id), row=None)
 
         await interaction.response.send_message(
             embed=embed, view=view, ephemeral=True

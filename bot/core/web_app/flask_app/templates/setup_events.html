@@ -32,42 +32,45 @@
     .toast.ok  { border-left:3px solid var(--green2); }
     .toast.err { border-left:3px solid var(--red); }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
 
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title">📅 Event-System</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
 
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="panel-card">
     <div class="panel-title">Event-System einrichten</div>
     <div class="panel-sub">Konfiguriere den Ankündigungs-Kanal und welche Rollen Events erstellen dürfen.</div>
 
     <div class="field">
-      <label>📢 Ankündigungs-Kanal <span style="color:var(--red)">*</span></label>
+      <label for="cfg_channel">📢 Ankündigungs-Kanal <span style="color:var(--red)">*</span></label>
       <select id="cfg_channel"><option value="">Lade Kanäle...</option></select>
       <div class="field-hint">Hier werden Events angekündigt.</div>
     </div>
 
     <div class="field">
       <label>🔑 Berechtigte Rollen</label>
-      <div class="role-chips" id="roleChips"><span style="font-size:.73rem;color:var(--text3)">Keine gesetzt (jeder)</span></div>
+      <div class="role-chips" id="roleChips"><span style="font-size:.73rem;color:var(--text3)">Nur Administratoren</span></div>
       <select id="roleAdd" onchange="addRole(this)" style="margin-top:8px;width:100%;background:var(--bg-surface);border:1px solid var(--border);color:var(--text);font-family:'Outfit',sans-serif;font-size:.85rem;padding:8px 10px;border-radius:var(--r-sm);outline:none;">
         <option value="">+ Rolle hinzufügen...</option>
       </select>
-      <div class="field-hint">Nur diese Rollen können Events erstellen und bearbeiten.</div>
+      <div class="field-hint">Diese Rollen dürfen zusätzlich zu den Administratoren Events verwalten.</div>
     </div>
 
     <div class="btn-group">
-      <button class="btn btn-primary" onclick="saveConfig()">💾 Einstellungen speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveConfig)">💾 Einstellungen speichern</button>
     </div>
   </div>
 </div>
@@ -79,18 +82,15 @@ let _roles = [];
 let _roleIds = [];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    const [cr, rr] = await Promise.all([
-      fetch(`/api/setup/guild/${SERVER_ID}/channels`),
-      fetch(`/api/setup/guild/${SERVER_ID}/roles`),
-    ]);
-    const cd = await cr.json(); const rd = await rr.json();
-    _channels = (cd.channels || []).filter(c => c.type === 0);
-    _roles = rd.roles || [];
-    populateSelects();
-    await loadConfig();
-  } catch(e) { toast('Fehler beim Laden', 'err'); console.error('init:', e); }
+  const [cr, rr] = await Promise.all([
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`),
+    fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`),
+  ]);
+  const cd = await cr.json(); const rd = await rr.json();
+  _channels = (cd.channels || []).filter(c => c.type === 0);
+  _roles = rd.roles || [];
+  populateSelects();
+  await loadConfig();
 }
 
 function populateSelects() {
@@ -98,31 +98,21 @@ function populateSelects() {
   document.getElementById('roleAdd').innerHTML = '<option value="">+ Rolle hinzufügen...</option>' + _roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
 }
 
-function setSelectValue(id, val) {
-  if (!val) return;
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const trySet = () => { sel.value = val; };
-  trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-}
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/events/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  const r = await fetchSetup(`/api/setup/events/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    document.getElementById('topbarGuild').innerHTML = `${icon}<span style="font-size:.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
+  }
+  if (d.config) {
+    selectSetupValue('cfg_channel', d.config.event_channel_id);
+    if (d.config.event_role_ids) {
+      _roleIds = d.config.event_role_ids.split(',').map(r => r.trim()).filter(Boolean);
+      renderRoleChips();
     }
-    if (d.config) {
-      setSelectValue('cfg_channel', d.config.event_channel_id);
-      if (d.config.event_role_ids) {
-        _roleIds = d.config.event_role_ids.split(',').map(r => r.trim()).filter(Boolean);
-        renderRoleChips();
-        }
-      }, 100);
-    }
-  } catch(e) { console.error('loadConfig:', e); }
+  }
 }
 
 function addRole(sel) {
@@ -132,7 +122,7 @@ function addRole(sel) {
 function removeRole(rid) { _roleIds = _roleIds.filter(r => r !== rid); renderRoleChips(); }
 function renderRoleChips() {
   const el = document.getElementById('roleChips');
-  if (!_roleIds.length) { el.innerHTML = '<span style="font-size:.73rem;color:var(--text3)">Keine gesetzt (jeder)</span>'; return; }
+  if (!_roleIds.length) { el.innerHTML = '<span style="font-size:.73rem;color:var(--text3)">Nur Administratoren</span>'; return; }
   el.innerHTML = _roleIds.map(rid => {
     const role = _roles.find(r => r.id === rid);
     return `<span class="role-chip">@${esc(role?.name || rid)}<button class="role-chip-del" onclick="removeRole('${esc(rid)}')">✕</button></span>`;
@@ -158,7 +148,7 @@ function toast(msg, type='ok') {
   t.innerHTML = `<span>${type==='ok'?'✅':'❌'}</span><span>${esc(msg)}</span>`;
   document.getElementById('toastContainer').appendChild(t); setTimeout(() => t.remove(), 3500);
 }
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>

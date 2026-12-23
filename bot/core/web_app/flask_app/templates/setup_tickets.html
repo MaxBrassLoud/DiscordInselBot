@@ -58,8 +58,6 @@
     .icon-btn { width: 28px; height: 28px; border-radius: var(--r-sm); display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid var(--border); background: var(--bg-card); color: var(--text3); font-size: 0.9rem; transition: all var(--fast); }
     .icon-btn:hover { border-color: var(--green2); color: var(--green); }
     .icon-btn.del:hover { border-color: var(--red-border); color: var(--red); }
-    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 9998; display: none; align-items: center; justify-content: center; }
-    .modal-overlay.open { display: flex; }
     .modal-box { background: var(--bg-card); border: 1px solid var(--border2); border-radius: var(--r-xl); padding: 28px 30px; width: 100%; max-width: 560px; max-height: 90vh; overflow-y: auto; box-shadow: var(--shadow-xl); animation: fadeUp 0.2s ease both; }
     .modal-title { font-family: 'Rajdhani', sans-serif; font-size: 1.1rem; font-weight: 700; color: var(--text); margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; }
     .modal-close { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 1.2rem; padding: 2px 6px; border-radius: 4px; transition: color var(--fast); line-height: 1; }
@@ -88,47 +86,49 @@
     .success-banner-sub { font-size: 0.80rem; color: var(--text2); }
     .info-callout { background: var(--bg-surface); border: 1px solid var(--border); border-left: 3px solid var(--blue); border-radius: var(--r-sm); padding: 10px 14px; font-size: 0.80rem; color: var(--text2); line-height: 1.6; margin-bottom: 16px; }
   </style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
 </head>
-<body class="detail-body">
-<div class="toast-container" id="toastContainer"></div>
-<div class="modal-overlay" id="moduleModal">
-  <div class="modal-box">
+<body class="detail-body setup-editor">
+<div class="toast-container" id="toastContainer" role="status"></div>
+<dialog class="modal-box" id="moduleModal" aria-labelledby="modalTitle">
     <div class="modal-title">
       <span id="modalTitle">Modul bearbeiten</span>
-      <button class="modal-close" onclick="closeModal()">✕</button>
+      <button class="modal-close" aria-label="Schließen" onclick="closeModal()">✕</button>
     </div>
     <div id="modalBody"></div>
-  </div>
-</div>
+  <div id="modalFeedback" role="status"></div>
+</dialog>
 <div class="detail-topbar">
-  <a href="/dashboard/setup" class="back-link">
+  <a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
-    System Setup
+    Zur Übersicht
   </a>
   <span class="topbar-sep">/</span>
   <span class="topbar-title" id="pageTitle">🎫 Ticket-System</span>
   <div id="topbarGuild" style="margin-left:auto;display:flex;align-items:center;gap:8px;"></div>
 </div>
-<div class="setup-body">
+{% include '_setup_loading.html' %}
+<div class="setup-body" inert>
   <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:20%"></div></div>
   <div class="setup-cols">
     <div class="stepper" id="stepper">
-      <div class="step-item active" id="step-nav-1" onclick="goStep(1)">
+      <div class="step-item active" id="step-nav-1">
         <div class="step-num"><span>1</span></div>
         <div class="step-label">Server-Kanäle</div>
       </div>
       <div class="step-connector" id="conn-1"></div>
-      <div class="step-item" id="step-nav-2" onclick="goStep(2)">
+      <div class="step-item" id="step-nav-2">
         <div class="step-num"><span>2</span></div>
         <div class="step-label">Ticket-Module</div>
       </div>
       <div class="step-connector" id="conn-2"></div>
-      <div class="step-item" id="step-nav-3" onclick="goStep(3)">
+      <div class="step-item" id="step-nav-3">
         <div class="step-num"><span>3</span></div>
         <div class="step-label">Panel senden</div>
       </div>
       <div class="step-connector" id="conn-3"></div>
-      <div class="step-item" id="step-nav-4" onclick="goStep(4)">
+      <div class="step-item" id="step-nav-4">
         <div class="step-num"><span>4</span></div>
         <div class="step-label">Fertig</div>
       </div>
@@ -138,33 +138,33 @@
         <div class="panel-title">Schritt 1 – Server-Kanäle & Kategorie</div>
         <div class="panel-sub">Wähle die Kanäle und Kategorien die das Ticket-System nutzen soll.</div>
         <div class="field">
-          <label>📢 Panel-Kanal <span style="color:var(--red)">*</span></label>
+          <label for="cfg_panel_channel">📢 Panel-Kanal <span style="color:var(--red)">*</span></label>
           <select id="cfg_panel_channel"><option value="">Lade Kanäle...</option></select>
           <div class="field-hint">Hier wird der Ticket-Erstellungs-Button gesendet.</div>
         </div>
         <div class="field">
-          <label>📁 Standard-Kategorie <span style="color:var(--red)">*</span></label>
+          <label for="cfg_category">📁 Standard-Kategorie <span style="color:var(--red)">*</span></label>
           <select id="cfg_category"><option value="">Lade Kategorien...</option></select>
           <div class="field-hint">Neue Ticket-Kanäle werden in dieser Kategorie erstellt.</div>
         </div>
         <div class="field-row">
           <div class="field">
-            <label>📋 Log-Kanal</label>
+            <label for="cfg_log_channel">📋 Log-Kanal</label>
             <select id="cfg_log_channel"><option value="">(Optional) Ticket-Logs</option></select>
           </div>
           <div class="field">
-            <label>🔔 Staff-Ping Kanal</label>
+            <label for="cfg_ping_channel">🔔 Staff-Ping Kanal</label>
             <select id="cfg_ping_channel"><option value="">(Optional) Staff-Pings</option></select>
           </div>
         </div>
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="saveServerConfig()">Speichern & Weiter →</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, saveServerConfig)">Speichern & Weiter →</button>
         </div>
       </div>
       <div class="panel-card" id="step-2">
         <div class="panel-title">Schritt 2 – Ticket-Module</div>
         <div class="panel-sub">Füge die Kategorien / Abteilungen hinzu für die Tickets erstellt werden können.</div>
-        <div class="info-callout">Jedes Modul erscheint als eigener Button im Panel. Mitglieder wählen das passende Modul aus und öffnen ein Ticket.</div>
+        <div class="info-callout">Mitglieder klicken im Panel auf „Ticket erstellen“ und wählen anschließend ihr Anliegen aus.</div>
         <div class="module-list" id="moduleList">
           <div style="color:var(--text3);font-size:0.83rem;padding:8px 0;">Noch keine Module. Füge das erste Modul hinzu.</div>
         </div>
@@ -178,19 +178,16 @@
         <div class="panel-title">Schritt 3 – Panel senden</div>
         <div class="panel-sub">Sende den Ticket-Erstellungs-Button in den konfigurierten Kanal.</div>
         <div class="field">
-          <label>📌 Panel-Titel</label>
+          <label for="panel_title">📌 Panel-Titel</label>
           <input type="text" id="panel_title" value="🎫 Support-Tickets">
         </div>
         <div class="field">
-          <label>📝 Panel-Beschreibung</label>
+          <label for="panel_desc">📝 Panel-Beschreibung</label>
           <textarea id="panel_desc">Wähle ein Modul aus den Buttons unten um ein Ticket zu erstellen.</textarea>
         </div>
         <div id="panelPreview" class="panel-preview" style="display:none;"></div>
-        <div class="info-callout" style="margin-top:14px;">
-          ⚠️ Die interaktiven Buttons werden aktiv sobald der Discord-Bot neu gestartet wird oder <code>/ticket_bearbeiten</code> ausgeführt wird.
-        </div>
         <div class="btn-group">
-          <button class="btn btn-primary" onclick="sendPanel()">📤 Panel jetzt senden</button>
+          <button class="btn btn-primary" onclick="submitSetup(this, sendPanel)">📤 Panel jetzt senden</button>
           <button class="btn btn-outline" onclick="goStep(2)">← Zurück</button>
         </div>
         <div class="success-banner" id="panelSuccess">
@@ -205,7 +202,6 @@
           <div style="background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r);padding:13px 16px;">
             <div style="font-size:0.80rem;font-weight:700;color:var(--text2);margin-bottom:4px;">Nächste Schritte</div>
             <ul style="font-size:0.80rem;color:var(--text3);line-height:1.8;padding-left:16px;margin:0;">
-              <li>Starte den Bot neu oder nutze <code>/ticket_bearbeiten</code> um die Buttons zu aktivieren</li>
               <li>Teste das Panel indem du auf einen Button klickst</li>
               <li>Nutze diese Seite jederzeit um Module zu bearbeiten oder das Panel neu zu senden</li>
             </ul>
@@ -229,29 +225,19 @@ let _editModId = null;
 let _editRoleIds = [];
 
 async function init() {
-  if (!SERVER_ID) { toast('Kein Server ausgewählt', 'err'); return; }
-  try {
-    await Promise.all([loadChannels(), loadConfig()]);
-    updateProgress();
-  } catch(e) {
-    toast('Fehler beim Laden', 'err');
-    console.error('init:', e);
-  }
+  await loadChannels();
+  await loadConfig();
+  updateProgress();
 }
 
 async function loadChannels() {
-  try {
-    const r  = await fetch(`/api/setup/guild/${SERVER_ID}/channels`);
-    const d  = await r.json();
-    _channels = d.channels || [];
-    const r2 = await fetch(`/api/setup/guild/${SERVER_ID}/roles`);
-    const d2 = await r2.json();
-    _roles = d2.roles || [];
-    fillChannelSelects();
-  } catch(e) {
-    toast('Fehler beim Laden der Kanäle', 'err');
-    console.error('loadChannels:', e);
-  }
+  const r  = await fetchSetup(`/api/setup/guild/${SERVER_ID}/channels`);
+  const d  = await r.json();
+  _channels = d.channels || [];
+  const r2 = await fetchSetup(`/api/setup/guild/${SERVER_ID}/roles`);
+  const d2 = await r2.json();
+  _roles = d2.roles || [];
+  fillChannelSelects();
 }
 
 function fillChannelSelects() {
@@ -266,38 +252,26 @@ function fillChannelSelects() {
 }
 
 async function loadConfig() {
-  try {
-    const r = await fetch(`/api/setup/tickets/${SERVER_ID}`);
-    const d = await r.json();
-    if (d.guild) {
-      const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
-      q('topbarGuild').innerHTML = `${icon}<span style="font-size:0.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
-    }
-    if (d.config) {
-      const c = d.config;
-      setVal('cfg_panel_channel', c.panel_channel_id);
-      setVal('cfg_category', c.category_id);
-      setVal('cfg_log_channel', c.log_channel_id);
-      setVal('cfg_ping_channel', c.staff_ping_channel_id);
-    }
-    _modules = d.modules || [];
-    renderModules();
-    if (d.config && _modules.length > 0) goStep(2, false);
-  } catch(e) {
-    toast('Fehler beim Laden der Konfiguration', 'err');
-    console.error('loadConfig:', e);
+  const r = await fetchSetup(`/api/setup/tickets/${SERVER_ID}`);
+  const d = await r.json();
+  if (d.guild) {
+    const icon = d.guild.icon ? `<img src="${esc(d.guild.icon)}" style="width:22px;height:22px;border-radius:50%;">` : '';
+    q('topbarGuild').innerHTML = `${icon}<span style="font-size:0.83rem;color:var(--text2);">${esc(d.guild.name)}</span>`;
   }
+  if (d.config) {
+    const c = d.config;
+    selectSetupValue('cfg_panel_channel', c.panel_channel_id);
+    selectSetupValue('cfg_category', c.category_id);
+    selectSetupValue('cfg_log_channel', c.log_channel_id);
+    selectSetupValue('cfg_ping_channel', c.staff_ping_channel_id);
+  }
+  _modules = d.modules || [];
+  renderModules();
+  if (d.config && _modules.length > 0) goStep(2);
 }
 
-function setVal(id, val) {
-  const el = q(id);
-  if (el && val) {
-    const trySet = () => { if (el) el.value = val || ''; };
-    trySet(); setTimeout(trySet, 200); setTimeout(trySet, 500);
-  }
-}
 
-function goStep(n, animated=true) {
+function goStep(n) {
   document.querySelectorAll('.panel-card').forEach(el => el.classList.remove('active'));
   q(`step-${n}`).classList.add('active');
   for (let i = 1; i <= 4; i++) {
@@ -340,6 +314,7 @@ async function saveServerConfig() {
 
 function renderModules() {
   const list = q('moduleList');
+  q('nextToPanel').disabled = !_modules.length;
   if (!_modules.length) {
     list.innerHTML = '<div style="color:var(--text3);font-size:0.83rem;padding:8px 0;">Noch keine Module. Füge das erste Modul hinzu.</div>';
     return;
@@ -354,8 +329,8 @@ function renderModules() {
         <div class="module-item-meta">${esc(m.description ? m.description.slice(0,60) : '')} · Max: ${m.max_tickets}/User · ${roleCount} Staff-Rollen</div>
       </div>
       <div class="module-item-actions">
-        <button class="icon-btn" onclick="openEditModuleModal(${m.id})">✏️</button>
-        <button class="icon-btn del" onclick="deleteModule(${m.id})">🗑️</button>
+        <button class="icon-btn" aria-label="Modul bearbeiten" onclick="openEditModuleModal(${m.id})">✏️</button>
+        <button class="icon-btn del" aria-label="Modul löschen" onclick="deleteModule(${m.id})">🗑️</button>
       </div>
     </div>`;
   }).join('');
@@ -378,7 +353,8 @@ function openAddModuleModal() {
   _editModId = null; _editRoleIds = [];
   q('modalTitle').textContent = '➕ Neues Modul';
   renderModalBody({});
-  q('moduleModal').classList.add('open');
+  q('moduleModal').showModal();
+  document.getElementById('modalFeedback').replaceChildren();
 }
 
 function openEditModuleModal(modId) {
@@ -388,24 +364,25 @@ function openEditModuleModal(modId) {
   _editRoleIds = [...(mod.staff_role_ids || [])];
   q('modalTitle').textContent = `✏️ Modul bearbeiten: ${mod.name}`;
   renderModalBody(mod);
-  q('moduleModal').classList.add('open');
+  q('moduleModal').showModal();
+  document.getElementById('modalFeedback').replaceChildren();
 }
 
-function closeModal() { q('moduleModal').classList.remove('open'); }
+function closeModal() { q('moduleModal').close(); }
 
 function renderModalBody(mod = {}) {
   const cats = _channels.filter(c => c.type === 4);
   const catOptions = `<option value="">(Globale Standard-Kategorie)</option>` + cats.map(c => `<option value="${esc(c.id)}" ${mod.category_id === c.id ? 'selected':''}>${esc(c.name)}</option>`).join('');
   q('modalBody').innerHTML = `
     <div class="field-row">
-      <div class="field"><label>Modul-Name *</label><input type="text" id="mod_name" value="${esc(mod.name||'')}" placeholder="z.B. Support"></div>
-      <div class="field"><label>Button-Emoji</label><input type="text" id="mod_emoji" value="${esc(mod.button_emoji||'🎫')}" placeholder="🎫"></div>
+      <div class="field"><label for="mod_name">Modul-Name *</label><input type="text" id="mod_name" value="${esc(mod.name||'')}" placeholder="z.B. Support"></div>
+      <div class="field"><label for="mod_emoji">Button-Emoji</label><input type="text" id="mod_emoji" value="${esc(mod.button_emoji||'🎫')}" placeholder="🎫"></div>
     </div>
-    <div class="field"><label>Beschreibung *</label><input type="text" id="mod_desc" value="${esc(mod.description||'')}" placeholder="z.B. Hilfe bei Problemen"></div>
-    <div class="field"><label>Modal-Anweisung</label><textarea id="mod_question" placeholder="Was soll der User beschreiben?">${esc(mod.modal_question||'Bitte beschreibe dein Anliegen.')}</textarea></div>
+    <div class="field"><label for="mod_desc">Beschreibung *</label><input type="text" id="mod_desc" value="${esc(mod.description||'')}" placeholder="z.B. Hilfe bei Problemen"></div>
+    <div class="field"><label for="mod_question">Modal-Anweisung</label><textarea id="mod_question" placeholder="Was soll der User beschreiben?">${esc(mod.modal_question||'Bitte beschreibe dein Anliegen.')}</textarea></div>
     <div class="field-row">
-      <div class="field"><label>Max. Tickets pro User</label><input type="number" id="mod_max" value="${mod.max_tickets||1}" min="1" max="10"></div>
-      <div class="field"><label>Eigene Kategorie</label><select id="mod_category">${catOptions}</select></div>
+      <div class="field"><label for="mod_max">Max. Tickets pro User</label><input type="number" id="mod_max" value="${mod.max_tickets||1}" min="1" max="10"></div>
+      <div class="field"><label for="mod_category">Eigene Kategorie</label><select id="mod_category">${catOptions}</select></div>
     </div>
     <div class="field">
       <label>Staff-Rollen</label>
@@ -416,7 +393,7 @@ function renderModalBody(mod = {}) {
       </select>
     </div>
     <div class="btn-group" style="margin-top:6px;">
-      <button class="btn btn-primary" onclick="saveModule()">💾 Speichern</button>
+      <button class="btn btn-primary" onclick="submitSetup(this, saveModule)">💾 Speichern</button>
       <button class="btn btn-outline" onclick="closeModal()">Abbrechen</button>
     </div>`;
   renderModRoleChips();
@@ -464,7 +441,7 @@ async function saveModule() {
     if (!r.ok) { toast('Fehler: ' + (d.error || '?'), 'err'); return; }
     toast(_editModId ? 'Modul gespeichert ✓' : 'Modul hinzugefügt ✓', 'ok');
     closeModal();
-    const mr = await fetch(`/api/setup/tickets/${SERVER_ID}/modules`);
+    const mr = await fetchSetup(`/api/setup/tickets/${SERVER_ID}/modules`);
     const md = await mr.json();
     _modules = md.modules || [];
     renderModules();
@@ -500,7 +477,7 @@ async function sendPanel() {
     if (!r.ok) { toast('Fehler: ' + (d.error || '?'), 'err'); return; }
     q('panelSuccess').classList.add('show');
     toast('Panel erfolgreich gesendet ✓', 'ok');
-    setTimeout(() => goStep(4), 1500);
+    goStep(4);
   } catch(e) {
     toast('Netzwerkfehler: ' + e.message, 'err');
   }
@@ -511,7 +488,7 @@ function toast(msg, type='info') {
   const t = document.createElement('div');
   t.className = `toast ${type}`;
   t.innerHTML = `<span>${icons[type]||''}</span><span>${esc(msg)}</span>`;
-  q('toastContainer').appendChild(t);
+  (q('moduleModal').open ? q('modalFeedback') : q('toastContainer')).appendChild(t);
   setTimeout(() => t.remove(), 3500);
 }
 
@@ -522,7 +499,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'panel_title' || e.target.id === 'panel_desc') buildPanelPreview();
 });
 
-init();
+startSetup(SERVER_ID, init);
 </script>
 </body>
 </html>
