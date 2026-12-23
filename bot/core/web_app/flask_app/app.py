@@ -3188,3 +3188,6 @@ register_wrapped_routes(
     _load_all_server_ids, _cached_guild, log,
     lambda name, params: get_service_supabase().rpc(name, params),
 )
+
+from .editable_message_routes import register_editable_message_routes
+register_editable_message_routes(app, login_required, _is_mbl, get_bot_instance, _bot_get, _cached_guild)

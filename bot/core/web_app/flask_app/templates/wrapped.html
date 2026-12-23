@@ -18,21 +18,23 @@
     </a>
     <nav class="app-nav">
       <p class="app-nav-label">Arbeitsbereich</p>
-      <a class="app-nav-link" href="{{ url_for('dashboard', server_id=server_id) }}">▦ Übersicht</a>
-      <a class="app-nav-link" href="{{ url_for('tickets', server_id=server_id) }}">▤ Tickets</a>
-      <a class="app-nav-link" href="{{ url_for('applications', server_id=server_id) }}">▧ Bewerbungen</a>
-      <a class="app-nav-link" href="{{ url_for('moderation', server_id=server_id) }}">◇ Moderation</a>
-      <a class="app-nav-link active" aria-current="page" href="{{ url_for('dashboard_wrapped', server_id=server_id) }}">🏝️ Wrapped</a>
-      <a class="app-nav-link" href="{{ url_for('user_profile_page') }}">♙ Nutzer</a>
+      <a class="app-nav-link" href="{{ url_for('dashboard', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Übersicht</a>
+      <a class="app-nav-link" href="{{ url_for('tickets', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg>Tickets</a>
+      <a class="app-nav-link" href="{{ url_for('applications', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5h6M9 3h6v4H9zM8 12h8m-8 4h5"/></svg>Bewerbungen</a>
+      <a class="app-nav-link" href="{{ url_for('moderation', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>Moderation</a>
+      <a class="app-nav-link active" aria-current="page" href="{{ url_for('dashboard_wrapped', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V12m5 8V7m5 13V3m5 17v-9"/></svg>Wrapped</a>
+      <a class="app-nav-link" href="{{ url_for('setup_overview') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg>Konfiguration</a>
+      <a class="app-nav-link" href="{{ url_for('user_profile_page') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nutzer</a>
     </nav>
     <div class="app-sidebar-footer">
       <img class="app-user-avatar" src="{{ user.avatar }}" alt="">
       <span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span>
+      <a href="{{ url_for('logout') }}" class="icon-action" aria-label="Abmelden"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3M13 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg></a>
     </div>
   </aside>
   <main class="app-main">
     <header class="app-topbar">
-      <button class="icon-action mobile-menu" type="button" data-wrapped-menu aria-label="Navigation öffnen" aria-expanded="false">☰</button>
+      <button class="icon-action mobile-menu" type="button" data-wrapped-menu aria-label="Navigation öffnen" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <div class="breadcrumbs">Arbeitsbereich / Wrapped</div>
       <button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><span data-theme-label>Dunkel</span></button>
     </header>

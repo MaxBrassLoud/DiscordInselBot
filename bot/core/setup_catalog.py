@@ -32,6 +32,7 @@ SETUP_GROUPS = {
         SetupFeature('webdashboard', '🌐', 'Web-Dashboard', 'WebAdmin-Rollen für Tickets und Bewerbungen vergeben.', '/web setup', 'WebCog', 'web_setup'),
     ),
     "Kanäle & Aktivitäten": (
+        SetupFeature('editable-messages', '✉️', 'Bearbeitbare Nachrichten', 'Embeds erstellen und später über das Web oder Discord bearbeiten.', '/nachricht neu', 'EditableMessagesCog', 'create_message'),
         SetupFeature('voice', '🎙️', 'Voice Channel Creator', 'Automatische Voice-Kanäle konfigurieren.', '/voice bearbeiten', 'VoiceCog', 'voice_bearbeiten'),
         SetupFeature('events', '📅', 'Event-System', 'Ankündigungs-Kanal und berechtigte Rollen festlegen.', '/event bearbeiten', 'EventsCog', 'event_bearbeiten'),
         SetupFeature('spieleabend', '🎮', 'Spieleabende', 'Ping-Rolle, Kanal und Lösch-Rollen verwalten.', '/spieleabend bearbeiten', 'SpielabendCog', 'spieleabend_bearbeiten'),

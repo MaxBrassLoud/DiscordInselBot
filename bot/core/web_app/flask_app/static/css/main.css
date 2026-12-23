@@ -1821,9 +1821,13 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 .app-scrim, .mobile-bottom-nav { display: none; }
 
 /* Legacy data dashboard: same botanical shell, compact table/list workspaces. */
-.dash-body .sidebar { width: 252px; padding-top: 14px; background: color-mix(in srgb, var(--surface) 92%, transparent); border-right-color: var(--border); }
-.dash-body .main-wrap { margin-left: 252px; background: transparent; }
-.dash-body .sidebar-brand { border-bottom-color: var(--border); }
+.dash-body .sidebar { width: 264px; padding: 20px 12px 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); border-right-color: var(--border); }
+.dash-body .main-wrap { margin-left: 264px; background: transparent; }
+.dash-body .sidebar-brand { padding: 0 10px 20px; border-bottom-color: var(--border); }
+.dash-body .sidebar-nav { padding: 10px 0; }
+.dash-body .nav-section-lbl { margin: 16px 10px 5px; padding: 0; font-size: .67rem; letter-spacing: .08em; color: var(--muted-text); }
+.dash-body .nav-item { min-height: 42px; padding: 0 10px; gap: 11px; border-radius: 10px; font-size: .88rem; font-weight: 600; }
+.dash-body .sidebar-footer { padding: 12px 8px 0; border-top-color: var(--border); }
 .dash-body .nav-item.active { color: var(--primary); background: var(--green-g2); }
 .dash-body .nav-item:hover { background: var(--bg-hover); }
 .dash-body .content { max-width: 1440px; padding: clamp(20px, 3vw, 38px); }

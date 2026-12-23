@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bearbeitbare Nachrichten – Insel Bot</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <style>
+    .message-editor { max-width: 860px; }
+    .message-editor .field { display:grid; gap:7px; margin:16px 0; }
+    .message-editor label { color:var(--text3); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
+    .message-editor input,.message-editor select,.message-editor textarea { width:100%; padding:11px 13px; border:1px solid var(--border); border-radius:var(--r-sm); color:var(--text); background:var(--bg-surface); font:inherit; }
+    .message-editor textarea { min-height:130px; resize:vertical; }
+    .message-editor .editor-grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+    .message-editor .message-list { display:grid; gap:8px; margin-top:14px; }
+    .message-editor .saved-message { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 14px; border:1px solid var(--border); border-radius:var(--r); background:var(--bg-card); }
+    .message-editor .saved-message small { display:block; color:var(--text3); margin-top:3px; }
+    #messageNotice { min-height:1.4em; color:var(--text3); }
+    @media(max-width:680px) { .message-editor .editor-grid { grid-template-columns:1fr; gap:0; } }
+  </style>
+</head>
+<body class="app-body">
+<div class="app-shell">
+  <aside class="app-sidebar" id="appSidebar" aria-label="Hauptnavigation">
+    <a class="app-brand" href="{{ url_for('index') }}"><img src="{{ url_for('static', filename='assets/logo.jpg') }}" alt=""><span>Insel <b>Bot</b></span></a>
+    <nav class="app-nav">
+      <p class="app-nav-label">Arbeitsbereich</p>
+      <a class="app-nav-link" href="{{ url_for('dashboard') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Übersicht</a>
+      <a class="app-nav-link" href="{{ url_for('tickets') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg>Tickets</a>
+      <a class="app-nav-link" href="{{ url_for('applications') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5h6M9 3h6v4H9zM8 12h8m-8 4h5"/></svg>Bewerbungen</a>
+      <p class="app-nav-label">Verwaltung</p>
+      <a class="app-nav-link active" aria-current="page" href="{{ url_for('setup_overview') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 15a2 2 0 0 0 1-2 2 2 0 0 0-1-2l-1-2 1-2-2-2-2 1-2-1-1-2h-3L8 5 6 6 4 5 2 7l1 2-1 2v3l2 1-1 2 2 2 2-1 2 1 1 2h3l1-2 2-1 2 1 2-2-1-2Z"/></svg>Konfiguration</a>
+      <a class="app-nav-link" href="{{ url_for('user_profile_page') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nutzer</a>
+    </nav>
+    <div class="app-sidebar-footer"><img class="app-user-avatar" src="{{ user.avatar }}" alt=""><span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span><a href="{{ url_for('logout') }}" class="icon-action" aria-label="Abmelden"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3M13 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg></a></div>
+  </aside>
+  <main class="app-main">
+    <header class="app-topbar"><button class="icon-action mobile-menu" type="button" data-sidebar-toggle aria-label="Navigation öffnen" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><nav class="breadcrumbs"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><a href="{{ url_for('setup_overview') }}">Konfiguration</a><span>/</span><strong>Bearbeitbare Nachrichten</strong></nav><button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg><span data-theme-label>Dunkel</span></button></header>
+    <div class="app-content message-editor">
+      <header class="page-heading"><div><p class="eyebrow">Konfiguration</p><h1>Bearbeitbare <span>Nachrichten.</span></h1><p>Erstelle ein Embed direkt im Zielkanal. Gespeicherte Nachrichten lassen sich hier und mit `/nachricht bearbeiten` ändern.</p></div></header>
+      <section class="overview-card">
+        <div class="field"><label for="guildId">Server-ID</label><input id="guildId" inputmode="numeric" placeholder="Discord-Server-ID" value="{{ request.args.get('server_id', '') }}"><button class="button button-secondary" id="loadMessages" type="button">Server laden</button></div>
+        <form id="messageForm">
+          <input type="hidden" id="recordId">
+          <div class="editor-grid"><div class="field"><label for="channelId">Zielkanal</label><select id="channelId" required><option value="">Zuerst Server laden</option></select></div><div class="field"><label for="embedColor">Embed-Farbe</label><input id="embedColor" type="color" value="#3498db"></div></div>
+          <div class="field"><label for="embedTitle">Titel</label><input id="embedTitle" maxlength="256" placeholder="Optionaler Titel"></div>
+          <div class="field"><label for="embedDescription">Beschreibung</label><textarea id="embedDescription" maxlength="4000" placeholder="Nachrichtentext"></textarea></div>
+          <button class="button button-primary" type="submit">Nachricht senden</button> <button class="button button-secondary" id="cancelEdit" type="button" hidden>Neue Nachricht</button>
+        </form>
+        <p id="messageNotice" role="status" aria-live="polite"></p>
+      </section>
+      <section class="overview-card" style="margin-top:18px"><div class="card-heading"><div><p class="card-kicker">Gespeichert</p><h2>Bearbeitbare Nachrichten</h2></div></div><div class="message-list" id="messageList"><p>Server laden, um Nachrichten anzuzeigen.</p></div></section>
+    </div>
+  </main>
+</div>
+<div class="app-scrim" data-sidebar-scrim></div>
+<script>
+const $ = id => document.getElementById(id);
+let loadedGuild = '';
+async function loadMessages() {
+  const guild = $('guildId').value.trim();
+  if (!/^\d{5,25}$/.test(guild)) { $('messageNotice').textContent = 'Bitte eine gültige Server-ID eingeben.'; return; }
+  $('messageNotice').textContent = 'Lade Server und Nachrichten …';
+  try {
+    const response = await fetch(`/api/setup/editable-messages/${encodeURIComponent(guild)}`);
+    const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Laden fehlgeschlagen.');
+    loadedGuild = guild;
+    $('channelId').innerHTML = '<option value="">Kanal auswählen …</option>' + data.channels.map(c => `<option value="${c.id}">#${escapeHtml(c.name)}</option>`).join('');
+    $('messageList').innerHTML = data.messages.length ? data.messages.map(m => `<div class="saved-message"><span><strong>${escapeHtml(m.embed_data?.title || 'Ohne Titel')}</strong><small>ID ${m.id} · Kanal ${m.channel_id}</small></span><button class="button button-secondary" type="button" data-edit="${m.id}">Bearbeiten</button></div>`).join('') : '<p>Noch keine Nachrichten gespeichert.</p>';
+    $('messageList').querySelectorAll('[data-edit]').forEach(button => button.addEventListener('click', () => editMessage(data.messages.find(m => String(m.id) === button.dataset.edit))));
+    $('messageNotice').textContent = '';
+  } catch (error) { $('messageNotice').textContent = error.message; }
+}
+function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function editMessage(message) { $('recordId').value = message.id; $('channelId').value = message.channel_id; $('embedTitle').value = message.embed_data?.title || ''; $('embedDescription').value = message.embed_data?.description || ''; $('embedColor').value = '#' + Number(message.embed_data?.color || 0x3498db).toString(16).padStart(6,'0'); $('messageForm').querySelector('[type=submit]').textContent = 'Änderungen speichern'; $('cancelEdit').hidden = false; }
+$('loadMessages').addEventListener('click', loadMessages);
+$('cancelEdit').addEventListener('click', () => { $('messageForm').reset(); $('recordId').value = ''; $('embedColor').value = '#3498db'; $('messageForm').querySelector('[type=submit]').textContent = 'Nachricht senden'; $('cancelEdit').hidden = true; });
+$('messageForm').addEventListener('submit', async event => { event.preventDefault(); if (!loadedGuild) return; $('messageNotice').textContent = 'Speichere Nachricht …'; const color = parseInt($('embedColor').value.slice(1),16); const payload = {id:$('recordId').value || null, channel_id:$('channelId').value, title:$('embedTitle').value, description:$('embedDescription').value, color}; try { const response=await fetch(`/api/setup/editable-messages/${encodeURIComponent(loadedGuild)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Speichern fehlgeschlagen.'); $('messageNotice').textContent=`Nachricht ${data.id} wurde in Discord gespeichert.`; $('cancelEdit').click(); await loadMessages(); } catch(error) {$('messageNotice').textContent=error.message;} });
+const toggle=document.querySelector('[data-sidebar-toggle]'), scrim=document.querySelector('[data-sidebar-scrim]');
+function closeSidebar(){document.body.classList.remove('sidebar-open');toggle?.setAttribute('aria-expanded','false');}
+toggle?.addEventListener('click',()=>{const open=document.body.classList.toggle('sidebar-open');toggle.setAttribute('aria-expanded',String(open));}); scrim?.addEventListener('click',closeSidebar);
+if ($('guildId').value) loadMessages();
+</script>
+</body>
+</html>
