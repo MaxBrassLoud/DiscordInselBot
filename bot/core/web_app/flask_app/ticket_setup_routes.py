@@ -67,10 +67,7 @@ def _discord_admin_on_server(user: dict, server_id: str, bot_get_func, cached_gu
 def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_server_access(user: dict, server_id: str) -> bool:
-        if _is_mbl(user):
-            return True
-        server_roles = user.get("server_roles") or {}
-        return server_id in server_roles
+        return _user_is_admin_on_server(user, server_id, _bot_get)
 
     def _user_is_admin_on_server(user: dict, server_id: str, bot_get_func) -> bool:
         return _discord_admin_on_server(user, server_id, bot_get_func, _cached_guild, _is_mbl)
@@ -593,8 +590,10 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             return jsonify({"error": "Kein Zugriff"}), 403
 
         try:
-            from bot.core.supabase_client import get_supabase
-            sb = get_supabase()
+            # Setup authorization is checked against Discord Administrator
+            # permissions above; keep table access on the backend role.
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
 
             def first(table: str, key: str = "guild_id", columns: str = "*") -> dict | None:
                 try:

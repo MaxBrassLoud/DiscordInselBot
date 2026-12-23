@@ -58,8 +58,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
-            sb = get_supabase()
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
             result = sb.table("link_protection_config").select("*").eq(
                 "server_id", server_id
             ).limit(1).execute()
@@ -91,8 +91,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if body.get("enabled") and not log_channel_id:
             return jsonify({"error": "Wähle vor dem Aktivieren einen Log-Kanal."}), 400
         try:
-            from bot.core.supabase_client import get_supabase
-            sb = get_supabase()
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
             data = {
                 "server_id": server_id,
                 "enabled": bool(body.get("enabled")),
@@ -128,8 +128,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
                 return jsonify({"error": "Der Kanal ist ungültig."}), 400
             if user_id and not re.fullmatch(r"\d{17,20}", user_id):
                 return jsonify({"error": "Die Discord-ID muss 17 bis 20 Ziffern enthalten."}), 400
-            from bot.core.supabase_client import get_supabase
-            sb = get_supabase()
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
             sb.table("link_protection_allowed").insert({
                 "server_id": server_id, "url": f"{host}{path}", "channel_id": channel_id,
                 "user_id": user_id, "created_by": str(session["user"].get("id", "web")),
@@ -147,8 +147,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(session["user"], server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
-            get_supabase().table("link_protection_allowed").delete().eq("server_id", server_id).eq("id", entry_id).execute()
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_allowed").delete().eq("server_id", server_id).eq("id", entry_id).execute()
             return jsonify({"ok": True})
         except Exception as error:
             return jsonify({"error": str(error)}), 500
@@ -171,8 +171,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
                 channel_id = _normalise_platform_channel(platform, value)
             if not channel_id or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", channel_id):
                 return jsonify({"error": "Der Kanalname, Handle oder Link ist ungültig."}), 400
-            from bot.core.supabase_client import get_supabase
-            get_supabase().table("link_protection_platform_whitelist").insert({"server_id": server_id, "platform": platform, "channel_id": channel_id}).execute()
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_platform_whitelist").insert({"server_id": server_id, "platform": platform, "channel_id": channel_id}).execute()
             return jsonify({"ok": True})
         except Exception as error:
             message = str(error)
@@ -186,8 +186,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(session["user"], server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
-            get_supabase().table("link_protection_platform_whitelist").delete().eq("server_id", server_id).eq("id", entry_id).execute()
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_platform_whitelist").delete().eq("server_id", server_id).eq("id", entry_id).execute()
             return jsonify({"ok": True})
         except Exception as error:
             return jsonify({"error": str(error)}), 500
@@ -201,8 +201,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not re.fullmatch(r"\d{17,20}", user_id):
             return jsonify({"error": "Die Discord-ID muss 17 bis 20 Ziffern enthalten."}), 400
         try:
-            from bot.core.supabase_client import get_supabase
-            sb = get_supabase()
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
             existing = sb.table("link_protection_user_allow").select("user_id").eq("server_id", server_id).eq("user_id", user_id).limit(1).execute()
             data = {"server_id": server_id, "user_id": user_id, "allowed_until": None}
             if existing.data:
@@ -221,8 +221,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not re.fullmatch(r"\d{17,20}", user_id):
             return jsonify({"error": "Ungültige Discord-ID."}), 400
         try:
-            from bot.core.supabase_client import get_supabase
-            get_supabase().table("link_protection_user_allow").delete().eq("server_id", server_id).eq("user_id", user_id).execute()
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_user_allow").delete().eq("server_id", server_id).eq("user_id", user_id).execute()
             return jsonify({"ok": True})
         except Exception as error:
             return jsonify({"error": str(error)}), 500
@@ -244,9 +244,9 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase
             from bot.features.moderation.raid.word_store import DEFAULT_CONFIG
-            result = get_supabase().table("word_filter_config").select("*").eq(
+            result = get_service_supabase().table("word_filter_config").select("*").eq(
                 "server_id", server_id
             ).limit(1).execute()
             config = dict(DEFAULT_CONFIG)
@@ -294,8 +294,9 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             "notify_user": bool(body.get("notify_user")),
         })
         try:
+            from bot.core.supabase_client import get_service_supabase
             from bot.features.moderation.raid import word_store
-            if not word_store.set_config(server_id, fields):
+            if not word_store.set_config(server_id, fields, client=get_service_supabase()):
                 raise RuntimeError("Die Einstellungen konnten nicht gespeichert werden.")
             from .app import get_bot_instance
             bot = get_bot_instance()

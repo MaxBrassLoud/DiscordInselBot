@@ -133,9 +133,9 @@ class WordEntry:
 
 # ── Konfiguration ───────────────────────────────────────────────────────────
 
-def _config_row(server_id: str) -> Optional[Dict[str, Any]]:
+def _config_row(server_id: str, client=None) -> Optional[Dict[str, Any]]:
     response = (
-        get_supabase()
+        (client or get_supabase())
         .table(TABLE_CONFIG)
         .select("*")
         .eq("server_id", str(server_id))
@@ -160,7 +160,7 @@ def get_config(server_id: str) -> Dict[str, Any]:
     return config
 
 
-def set_config(server_id: str, data: Dict[str, Any]) -> bool:
+def set_config(server_id: str, data: Dict[str, Any], client=None) -> bool:
     """Upsert der Server-Konfiguration (nur bekannte Felder)."""
     payload = {
         key: value for key, value in data.items() if key in DEFAULT_CONFIG
@@ -168,17 +168,18 @@ def set_config(server_id: str, data: Dict[str, Any]) -> bool:
     payload["server_id"] = str(server_id)
     payload["updated_at"] = datetime.now(timezone.utc).isoformat()
     try:
-        existing = _config_row(server_id)
+        db = client or get_supabase()
+        existing = _config_row(server_id, client=db)
         if existing:
             (
-                get_supabase()
+                db
                 .table(TABLE_CONFIG)
                 .update(payload)
                 .eq("server_id", str(server_id))
                 .execute()
             )
         else:
-            get_supabase().table(TABLE_CONFIG).insert(payload).execute()
+            db.table(TABLE_CONFIG).insert(payload).execute()
         return True
     except Exception as error:
         logger.error(f"[wordfilter] set_config fehlgeschlagen: {error}")

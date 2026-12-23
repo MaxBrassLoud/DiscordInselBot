@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
   <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
   <style>
-    .setup-body{max-width:920px;margin:auto;padding:24px}.setup-grid{display:grid;gap:18px}
+    .setup-body{max-width:920px;margin:auto;padding:24px}.setup-body .setup-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
     .panel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px}
     .field{margin:18px 0}.field label{display:block;color:var(--text2);font-weight:600;margin-bottom:6px}
     .field input,.field select{box-sizing:border-box;width:100%;padding:10px;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font:inherit}
