@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="de"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wortfilter einrichten</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
+  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
+  <style>
+    .setup-body{max-width:760px;margin:auto;padding:24px}.panel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px}
+    .field{margin:18px 0}.field label{display:block;color:var(--text2);font-weight:600;margin-bottom:6px}
+    .field select,.field input{width:100%;box-sizing:border-box;padding:10px;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font:inherit}
+    .field-hint{margin-top:5px;color:var(--text3);font-size:.8rem}.toggle-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
+    .toggle-label{font-weight:650}.toggle-sub{font-size:.8rem;color:var(--text3)}
+    button{padding:10px 18px;border:0;border-radius:var(--r-sm);background:var(--primary-hover);color:var(--on-primary);font:inherit;font-weight:650}
+  </style>
+</head><body class="detail-body setup-editor">
+  <header class="detail-topbar"><a class="back-link" href="{{ url_for('setup_overview', server_id=server_id) }}">‹ Zur Übersicht</a><span class="topbar-sep">/</span><strong>Wortfilter</strong><span id="topbarGuild" style="margin-left:auto"></span></header>
+  <div class="toast-container" id="toastContainer" role="status"></div>
+  {% include '_setup_loading.html' %}
+  <main class="setup-body" inert><section class="panel-card">
+    <h1>Wortfilter einrichten</h1>
+    <p>Lege fest, wie Treffer behandelt werden und welche Kanäle oder Rollen der Filter überspringt.</p>
+    <label class="toggle-row"><span><span class="toggle-label">Wortfilter aktiv</span><br><span class="toggle-sub">Treffer werden moderiert</span></span><input id="enabled" type="checkbox"></label>
+    <label class="toggle-row"><span><span class="toggle-label">Trockenlauf</span><br><span class="toggle-sub">Treffer protokollieren, ohne Nachrichten zu moderieren</span></span><input id="dry_run" type="checkbox"></label>
+    <label class="toggle-row"><span><span class="toggle-label">Nachrichten löschen</span><br><span class="toggle-sub">Gefundene Nachrichten entfernen</span></span><input id="delete_message" type="checkbox"></label>
+    <label class="toggle-row"><span><span class="toggle-label">Betroffene Mitglieder benachrichtigen</span><br><span class="toggle-sub">Eine private Nachricht senden</span></span><input id="notify_user" type="checkbox"></label>
+    <label class="toggle-row"><span><span class="toggle-label">Bearbeitete Nachrichten prüfen</span><br><span class="toggle-sub">Änderungen ebenfalls untersuchen</span></span><input id="check_edits" type="checkbox"></label>
+    <div class="field"><label for="default_action">Aktion bei einem Treffer</label><select id="default_action"><option value="delete">Nachricht löschen</option><option value="warn">Löschen und verwarnen</option><option value="timeout">Löschen und Timeout</option></select></div>
+    <div class="field"><label for="timeout_minutes">Timeout in Minuten</label><input id="timeout_minutes" type="number" min="1" max="40320"><div class="field-hint">1 bis 40320 Minuten (höchstens 28 Tage).</div></div>
+    <div class="field"><label for="log_channel_id">Meldekanal</label><select id="log_channel_id"></select><div class="field-hint">Erforderlich, wenn der Wortfilter aktiv ist.</div></div>
+    <div class="field"><label for="exempt_channel_ids">Ausnahmekanäle</label><select id="exempt_channel_ids" multiple size="7"></select><div class="field-hint">Strg oder Cmd gedrückt halten, um mehrere Kanäle auszuwählen. Höchstens zehn.</div></div>
+    <div class="field"><label for="exempt_role_ids">Ausnahmerollen</label><select id="exempt_role_ids" multiple size="7"></select><div class="field-hint">Mitglieder mit diesen Rollen werden übersprungen.</div></div>
+    <button onclick="submitSetup(this, saveConfig)">Einstellungen speichern</button>
+    <div id="formMessage" class="field-hint" role="status"></div>
+  </section></main>
+<script>
+const SERVER_ID={{ server_id|tojson }};
+const $=id=>document.getElementById(id);
+function fillOptions(select, rows, label) {
+  select.replaceChildren();
+  for(const row of rows) select.add(new Option(label(row),row.id));
+}
+function fillMulti(select, rows, raw) {
+  const selected=String(raw||'').split(',').map(id=>id.trim()).filter(Boolean);
+  for(const id of selected) if(!rows.some(row=>String(row.id)===id)) rows.push({id,name:'Bisherige Auswahl ('+id+')'});
+  fillOptions(select,rows,row=>row.name);
+  for(const option of select.options) option.selected=selected.includes(option.value);
+}
+async function initialize() {
+  const [channelResponse,roleResponse,configResponse]=await Promise.all([
+    fetchSetup(\`/api/setup/guild/\${SERVER_ID}/channels\`),
+    fetchSetup(\`/api/setup/guild/\${SERVER_ID}/roles\`),
+    fetchSetup(\`/api/setup/wordfilter/\${SERVER_ID}\`)
+  ]);
+  const [channelData,roleData,data]=await Promise.all([channelResponse.json(),roleResponse.json(),configResponse.json()]);
+  const channels=(channelData.channels||[]).filter(channel=>channel.type===0);
+  const roles=roleData.roles||[];
+  const config=data.config||{};
+  $('topbarGuild').textContent=data.guild?.name||'';
+  fillOptions($('log_channel_id'),channels,channel=>'#'+channel.name);
+  $('log_channel_id').value=String(config.log_channel_id||'');
+  fillMulti($('exempt_channel_ids'),channels,config.exempt_channel_ids);
+  fillMulti($('exempt_role_ids'),roles,config.exempt_role_ids);
+  for(const key of ['enabled','dry_run','delete_message','notify_user','check_edits']) $(key).checked=Boolean(config[key]);
+  $('default_action').value=config.default_action||'timeout';
+  $('timeout_minutes').value=config.timeout_minutes||30;
+}
+async function saveConfig() {
+  const response=await fetch(\`/api/setup/wordfilter/\${SERVER_ID}\`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    enabled:$('enabled').checked,dry_run:$('dry_run').checked,delete_message:$('delete_message').checked,
+    notify_user:$('notify_user').checked,check_edits:$('check_edits').checked,
+    default_action:$('default_action').value,timeout_minutes:Number($('timeout_minutes').value),
+    log_channel_id:$('log_channel_id').value,
+    exempt_channel_ids:Array.from($('exempt_channel_ids').selectedOptions,option=>option.value),
+    exempt_role_ids:Array.from($('exempt_role_ids').selectedOptions,option=>option.value)
+  })});
+  const data=await response.json();
+  if(!response.ok) throw Error(data.error||'Speichern fehlgeschlagen.');
+  $('formMessage').textContent='Einstellungen gespeichert.';
+  toast('Einstellungen gespeichert','ok');
+}
+function toast(message,type){const node=document.createElement('div');node.className='toast '+type;node.textContent=message;$('toastContainer').append(node);setTimeout(()=>node.remove(),3500);}
+startSetup(SERVER_ID,initialize);
+</script></body></html>

@@ -2,13 +2,14 @@
 bot/core/web_app/flask_app/feature_setup_routes.py
 ====================================================
 Web-Setup Routen für alle restlichen Bot-Features:
-Moderation, Spieleabende, Events, Rollen, Level,
+Moderation, Linkschutz, Wortfilter, Spieleabende, Events, Rollen, Level,
 Stream-Notifications, Geburtstage, Web-Dashboard.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from functools import wraps
 
 from flask import jsonify, request, render_template, session
@@ -24,10 +25,8 @@ def _is_mbl_user(user: dict) -> bool:
 def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_server_access(user: dict, server_id: str) -> bool:
-        if _is_mbl(user):
-            return True
-        server_roles = user.get("server_roles") or {}
-        return server_id in server_roles
+        from .ticket_setup_routes import _user_is_admin_on_server
+        return _user_is_admin_on_server(user, server_id, _bot_get)
 
     def _get_settings(sb, guild_id: str) -> dict:
         row = sb.table("settings").select("*").eq("guild_id", guild_id).execute()
@@ -41,6 +40,271 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         else:
             sb.table("settings").insert(build_settings_insert(guild_id, data)).execute()
         invalidate_settings(guild_id)
+
+    @app.route("/dashboard/setup/linkprotection")
+    @login_required
+    def setup_linkprotection():
+        user = session["user"]
+        server_id = request.args.get("server_id", "")
+        if not server_id or not _check_server_access(user, server_id):
+            return render_template("error.html", code=403, title="Kein Zugriff",
+                                   icon="🚫", msg="Du hast keine Berechtigung."), 403
+        return render_template("setup_linkprotection.html", user=user, server_id=server_id)
+
+    @app.route("/api/setup/linkprotection/<server_id>", methods=["GET"])
+    @login_required
+    def api_get_linkprotection(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_supabase
+            sb = get_supabase()
+            result = sb.table("link_protection_config").select("*").eq(
+                "server_id", server_id
+            ).limit(1).execute()
+            allowed = sb.table("link_protection_allowed").select("id,url,channel_id,user_id,created_by,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            platforms = sb.table("link_protection_platform_whitelist").select("id,platform,channel_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            user_allows = sb.table("link_protection_user_allow").select("user_id,allowed_until,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            guild = _cached_guild(server_id)
+            return jsonify({
+                "config": result.data[0] if result.data else {},
+                "allowed_links": allowed,
+                "platform_channels": platforms,
+                "allowed_users": user_allows,
+                "guild": {"name": guild.get("name", server_id) if guild else server_id},
+            })
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>", methods=["POST"])
+    @login_required
+    def api_save_linkprotection(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json() or {}
+        channel_ids = body.get("allowed_channel_ids", [])
+        if not isinstance(channel_ids, list) or len(channel_ids) > 5:
+            return jsonify({"error": "Wähle höchstens fünf Ausnahmekanäle."}), 400
+        log_channel_id = str(body.get("moderation_log_channel_id") or "")
+        if body.get("enabled") and not log_channel_id:
+            return jsonify({"error": "Wähle vor dem Aktivieren einen Log-Kanal."}), 400
+        try:
+            from bot.core.supabase_client import get_supabase
+            sb = get_supabase()
+            data = {
+                "server_id": server_id,
+                "enabled": bool(body.get("enabled")),
+                "moderation_log_channel_id": log_channel_id or None,
+                "allowed_channel_ids": ",".join(str(value) for value in channel_ids),
+            }
+            existing = sb.table("link_protection_config").select("server_id").eq(
+                "server_id", server_id
+            ).limit(1).execute()
+            if existing.data:
+                sb.table("link_protection_config").update(data).eq("server_id", server_id).execute()
+            else:
+                sb.table("link_protection_config").insert(data).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-links", methods=["POST"])
+    @login_required
+    def api_add_linkprotection_allowed_link(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json() or {}
+        raw_url = str(body.get("url") or "").strip()
+        try:
+            from bot.features.moderation.link_protection import _normalise_url
+            host, path = _normalise_url(raw_url)
+            if not host:
+                return jsonify({"error": "Gib eine gültige Domain oder URL ein."}), 400
+            channel_id = str(body.get("channel_id") or "").strip() or None
+            user_id = str(body.get("user_id") or "").strip() or None
+            if channel_id and not channel_id.isdigit():
+                return jsonify({"error": "Der Kanal ist ungültig."}), 400
+            if user_id and not re.fullmatch(r"\d{17,20}", user_id):
+                return jsonify({"error": "Die Discord-ID muss 17 bis 20 Ziffern enthalten."}), 400
+            from bot.core.supabase_client import get_supabase
+            sb = get_supabase()
+            sb.table("link_protection_allowed").insert({
+                "server_id": server_id, "url": f"{host}{path}", "channel_id": channel_id,
+                "user_id": user_id, "created_by": str(session["user"].get("id", "web")),
+            }).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            message = str(error)
+            if "duplicate" in message.lower() or "unique" in message.lower():
+                return jsonify({"error": "Diese Domain oder URL ist bereits freigegeben."}), 409
+            return jsonify({"error": message}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-links/<int:entry_id>", methods=["DELETE"])
+    @login_required
+    def api_delete_linkprotection_allowed_link(server_id, entry_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_supabase
+            get_supabase().table("link_protection_allowed").delete().eq("server_id", server_id).eq("id", entry_id).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/platform-channels", methods=["POST"])
+    @login_required
+    def api_add_linkprotection_platform_channel(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json() or {}
+        platform = str(body.get("platform") or "").lower()
+        value = str(body.get("channel_id") or "").strip()
+        if platform not in {"youtube", "twitch"} or not value:
+            return jsonify({"error": "Wähle YouTube oder Twitch und gib einen Kanal an."}), 400
+        try:
+            from bot.features.moderation.link_protection import _extract_twitch_channel, _extract_youtube_channel, _normalise_platform_channel
+            if "//" in value:
+                channel_id = (_extract_youtube_channel(value) if platform == "youtube" else _extract_twitch_channel(value))
+            else:
+                channel_id = _normalise_platform_channel(platform, value)
+            if not channel_id or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", channel_id):
+                return jsonify({"error": "Der Kanalname, Handle oder Link ist ungültig."}), 400
+            from bot.core.supabase_client import get_supabase
+            get_supabase().table("link_protection_platform_whitelist").insert({"server_id": server_id, "platform": platform, "channel_id": channel_id}).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            message = str(error)
+            if "duplicate" in message.lower() or "unique" in message.lower():
+                return jsonify({"error": "Dieser Kanal ist bereits freigegeben."}), 409
+            return jsonify({"error": message}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/platform-channels/<int:entry_id>", methods=["DELETE"])
+    @login_required
+    def api_delete_linkprotection_platform_channel(server_id, entry_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_supabase
+            get_supabase().table("link_protection_platform_whitelist").delete().eq("server_id", server_id).eq("id", entry_id).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-users", methods=["POST"])
+    @login_required
+    def api_add_linkprotection_allowed_user(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        user_id = str((request.get_json() or {}).get("user_id") or "").strip()
+        if not re.fullmatch(r"\d{17,20}", user_id):
+            return jsonify({"error": "Die Discord-ID muss 17 bis 20 Ziffern enthalten."}), 400
+        try:
+            from bot.core.supabase_client import get_supabase
+            sb = get_supabase()
+            existing = sb.table("link_protection_user_allow").select("user_id").eq("server_id", server_id).eq("user_id", user_id).limit(1).execute()
+            data = {"server_id": server_id, "user_id": user_id, "allowed_until": None}
+            if existing.data:
+                sb.table("link_protection_user_allow").update(data).eq("server_id", server_id).eq("user_id", user_id).execute()
+            else:
+                sb.table("link_protection_user_allow").insert(data).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-users/<user_id>", methods=["DELETE"])
+    @login_required
+    def api_delete_linkprotection_allowed_user(server_id, user_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        if not re.fullmatch(r"\d{17,20}", user_id):
+            return jsonify({"error": "Ungültige Discord-ID."}), 400
+        try:
+            from bot.core.supabase_client import get_supabase
+            get_supabase().table("link_protection_user_allow").delete().eq("server_id", server_id).eq("user_id", user_id).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/dashboard/setup/wordfilter")
+    @login_required
+    def setup_wordfilter():
+        user = session["user"]
+        server_id = request.args.get("server_id", "")
+        if not server_id or not _check_server_access(user, server_id):
+            return render_template("error.html", code=403, title="Kein Zugriff",
+                                   icon="🚫", msg="Du hast keine Berechtigung."), 403
+        return render_template("setup_wordfilter.html", user=user, server_id=server_id)
+
+    @app.route("/api/setup/wordfilter/<server_id>", methods=["GET"])
+    @login_required
+    def api_get_wordfilter(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_supabase
+            from bot.features.moderation.raid.word_store import DEFAULT_CONFIG
+            result = get_supabase().table("word_filter_config").select("*").eq(
+                "server_id", server_id
+            ).limit(1).execute()
+            config = dict(DEFAULT_CONFIG)
+            if result.data:
+                config.update({key: value for key, value in result.data[0].items() if key in config})
+            guild = _cached_guild(server_id)
+            return jsonify({"config": config, "guild": {"name": guild.get("name", server_id) if guild else server_id}})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/wordfilter/<server_id>", methods=["POST"])
+    @login_required
+    def api_save_wordfilter(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json() or {}
+        from bot.features.moderation.raid.word_store import ACTIONS, DEFAULT_CONFIG
+        action = body.get("default_action", DEFAULT_CONFIG["default_action"])
+        try:
+            timeout = int(body.get("timeout_minutes", DEFAULT_CONFIG["timeout_minutes"]))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Die Timeout-Dauer muss eine ganze Zahl sein."}), 400
+        if action not in ACTIONS:
+            return jsonify({"error": "Ungültige Standard-Aktion."}), 400
+        if not 1 <= timeout <= 40320:
+            return jsonify({"error": "Die Timeout-Dauer muss zwischen 1 und 40320 Minuten liegen."}), 400
+        log_channel_id = str(body.get("log_channel_id") or "")
+        if body.get("enabled") and not log_channel_id:
+            return jsonify({"error": "Wähle vor dem Aktivieren einen Log-Kanal."}), 400
+        fields = {}
+        for key in ("exempt_channel_ids", "exempt_role_ids"):
+            values = body.get(key, [])
+            if not isinstance(values, list) or len(values) > 10:
+                return jsonify({"error": "Wähle höchstens zehn Ausnahmen pro Bereich."}), 400
+            fields[key] = ",".join(str(value) for value in values)
+        fields.update({
+            "enabled": bool(body.get("enabled")),
+            "dry_run": bool(body.get("dry_run")),
+            "default_action": action,
+            "timeout_minutes": timeout,
+            "log_channel_id": log_channel_id or None,
+            "check_edits": bool(body.get("check_edits")),
+            "delete_message": bool(body.get("delete_message")),
+            "notify_user": bool(body.get("notify_user")),
+        })
+        try:
+            from bot.features.moderation.raid import word_store
+            if not word_store.set_config(server_id, fields):
+                raise RuntimeError("Die Einstellungen konnten nicht gespeichert werden.")
+            from .app import get_bot_instance
+            bot = get_bot_instance()
+            cog = bot.get_cog("WordFilterCog") if bot else None
+            if cog:
+                cog.invalidate(int(server_id))
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
 
     # ══════════════════════════════════════════════════════════════════════════
     # MODERATION

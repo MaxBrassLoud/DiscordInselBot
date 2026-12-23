@@ -618,6 +618,13 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "media": configured(settings, "image_channel_id"),
                 "voice": configured(first("voice_creator_config", "server_id"), "channel_id"),
                 "moderation": configured(settings, "moderation_log_channel_id"),
+                "linkprotection": configured(
+                    first("link_protection_config", "server_id"),
+                    "enabled", "moderation_log_channel_id",
+                ),
+                "wordfilter": configured(
+                    first("word_filter_config", "server_id"), "enabled", "log_channel_id"
+                ),
                 "spieleabend": configured(settings, "channel_id", "ping_role_id"),
                 "events": configured(settings, "event_channel_id"),
                 "rollen": configured(first("role_modules", columns="role_id")),

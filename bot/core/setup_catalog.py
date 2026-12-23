@@ -27,8 +27,8 @@ SETUP_GROUPS = {
     "Support & Moderation": (
         SetupFeature('tickets', '🎫', 'Ticket-System', 'Supportkanal, Ticketarten und zuständiges Team festlegen.', '/ticket bearbeiten', 'TicketsCog', 'ticket_bearbeiten'),
         SetupFeature('moderation', '🛡️', 'Moderation', 'Log-Kanal für Moderationsaktionen festlegen.', '/moderation bearbeiten', 'ModerationCog', 'moderation_bearbeiten'),
-        SetupFeature('linkprotection', '🔗', 'Linkschutz', 'Regeln für Links und Ausnahmen festlegen.', '/linkprotection setup', 'LinkProtectionCog', 'linkprotection_setup', web=False),
-        SetupFeature('wordfilter', '🔤', 'Wortfilter', 'Wortfilter und Moderationsaktionen festlegen.', '/wordfilter setup', 'WordFilterCog', 'wordfilter_setup', web=False),
+        SetupFeature('linkprotection', '🔗', 'Linkschutz', 'Linkschutz aktivieren und Ausnahmekanäle festlegen.', '/linkprotection setup', 'LinkProtectionCog', 'linkprotection_setup'),
+        SetupFeature('wordfilter', '🔤', 'Wortfilter', 'Trefferaktionen, Ausnahmen und Meldekanal festlegen.', '/wordfilter setup', 'WordFilterCog', 'wordfilter_setup'),
         SetupFeature('webdashboard', '🌐', 'Web-Dashboard', 'WebAdmin-Rollen für Tickets und Bewerbungen vergeben.', '/web setup', 'WebCog', 'web_setup'),
     ),
     "Kanäle & Aktivitäten": (
