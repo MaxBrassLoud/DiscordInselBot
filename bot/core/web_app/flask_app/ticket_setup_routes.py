@@ -102,6 +102,14 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         server_id = request.args.get("server_id", "")
         return render_template("setup_media.html", user=user, server_id=server_id)
 
+    # ── GET /dashboard/setup/cc-insel ────────────────────────────────────────
+    @app.route("/dashboard/setup/cc-insel")
+    @login_required
+    def setup_cc_insel():
+        user = session["user"]
+        server_id = request.args.get("server_id", "")
+        return render_template("setup_cc_insel.html", user=user, server_id=server_id)
+
     # ── GET /api/setup/guild/<server_id>/channels ─────────────────────────────
     @app.route("/api/setup/guild/<server_id>/channels")
     @login_required
@@ -459,6 +467,73 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         except Exception as e:
             return jsonify({"error": str(e)}), 500
 
+    # ── GET/POST /api/setup/cc-insel/<server_id> ────────────────────────────
+    @app.route("/api/setup/cc-insel/<server_id>", methods=["GET"])
+    @login_required
+    def api_get_cc_insel_config(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_supabase
+            row = (get_supabase().table("cc_insel_bridge_config").select("*")
+                   .eq("server_id", server_id).limit(1).execute())
+            config = row.data[0] if row.data else None
+            if config:
+                config = dict(config)
+                config["secret_set"] = bool(config.pop("signing_secret", ""))
+            guild = _cached_guild(server_id)
+            return jsonify({
+                "config": config,
+                "guild": {"name": guild.get("name", server_id) if guild else server_id,
+                          "icon": _guild_icon_url(guild) if guild else None},
+            })
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
+    @app.route("/api/setup/cc-insel/<server_id>", methods=["POST"])
+    @login_required
+    def api_save_cc_insel_config(server_id):
+        user = session["user"]
+        if not _check_server_access(user, server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from urllib.parse import urlparse
+            from bot.core.supabase_client import get_supabase
+            body = request.get_json() or {}
+            endpoint = str(body.get("endpoint_url") or "").strip().rstrip("/")
+            parsed = urlparse(endpoint)
+            if parsed.scheme != "https" or not parsed.netloc:
+                return jsonify({"error": "Die Schnittstellenadresse muss eine gültige HTTPS-Adresse sein."}), 400
+
+            sb = get_supabase()
+            existing = (sb.table("cc_insel_bridge_config").select("signing_secret")
+                        .eq("server_id", server_id).limit(1).execute())
+            old_secret = existing.data[0].get("signing_secret", "") if existing.data else ""
+            entered_secret = str(body.get("signing_secret") or "")
+            secret = entered_secret if entered_secret.strip() else old_secret
+            ticket_enabled = bool(body.get("ticket_enabled", False))
+            if ticket_enabled and not secret:
+                return jsonify({"error": "Für Ticket-Meldungen musst du zuerst das gemeinsame Geheimnis hinterlegen."}), 400
+            data = {
+                "server_id": server_id,
+                "ticket_enabled": ticket_enabled,
+                "test_mode": bool(body.get("test_mode", False)),
+                "endpoint_url": endpoint,
+                "signing_secret": secret,
+                "card_code": str(body.get("card_code") or "s26").strip()[:40],
+                "service_name": str(body.get("service_name") or "Inselbot").strip()[:40],
+            }
+            if len(data["card_code"]) < 1 or len(data["service_name"]) < 1:
+                return jsonify({"error": "Kartenkennung und Dienstname dürfen nicht leer sein."}), 400
+            if existing.data:
+                sb.table("cc_insel_bridge_config").update(data).eq("server_id", server_id).execute()
+            else:
+                sb.table("cc_insel_bridge_config").insert(data).execute()
+            return jsonify({"ok": True, "secret_set": bool(secret)})
+        except Exception as e:
+            return jsonify({"error": str(e)}), 500
+
     # ── GET /api/setup/servers ────────────────────────────────────────────────
     @app.route("/api/setup/servers")
     @login_required
@@ -531,6 +606,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             applications = first("application_servers", "server_id")
             voice = first("voice_creator_config", "server_id")
             stream = first("stream_notifications_config")
+            cc_insel = first("cc_insel_bridge_config", "server_id")
 
             statuses = {
                 "tickets": bool(tickets.get("panel_channel_id")),
@@ -548,6 +624,8 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "webdashboard": bool(
                     tickets.get("web_admin_role_ids") or applications.get("web_admin_role_ids")
                 ),
+                "cc-insel": bool(cc_insel.get("ticket_enabled") and cc_insel.get("endpoint_url")),
+                "cc-announcements": bool(first("cc_announcement_config", "server_id").get("enabled")),
             }
             return jsonify({"statuses": statuses})
         except Exception as e:

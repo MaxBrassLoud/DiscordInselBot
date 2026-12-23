@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import os
 import logging
+import asyncio
 from datetime import datetime, timezone
 from html import escape
 from urllib.parse import urlsplit
@@ -224,6 +225,13 @@ class TicketManager:
         }
         # save_ticket does an upsert – the INSERT branch will fire here
         save_ticket(server_id, ticket_id, ticket_data)
+
+        # A cc-insel outage must never hold up or undo Discord ticket creation.
+        from bot.features.cc_insel.bridge import notify_ticket_created
+        asyncio.create_task(notify_ticket_created(
+            guild=guild, channel=channel, creator=creator, module=module, description=description,
+            created_at=now,
+        ))
 
         server_cfg = await TicketManager.get_server_config(server_id)
         web_url    = ticket_web_url(server_id, ticket_id)

@@ -51,6 +51,8 @@ FEATURE_COGS = [
     "bot.features.welcomer.cog",
     "bot.features.rollen.cog",
     "bot.features.tickets.cog",
+    "bot.features.cc_announcements.cog",
+    "bot.features.cc_insel.cog",
     "bot.features.applications.cog",
     "bot.features.web.cog",
     "bot.features.minecraft_names.cog",

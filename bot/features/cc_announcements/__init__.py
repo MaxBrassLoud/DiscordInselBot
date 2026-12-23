@@ -1,0 +1,1 @@
+"""Discord announcement crosspost notifications."""

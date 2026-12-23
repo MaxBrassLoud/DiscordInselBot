@@ -3145,6 +3145,11 @@ register_ticket_setup_routes(
     app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url,
 )
 
+from .cc_announcement_setup_routes import register_cc_announcement_setup_routes
+register_cc_announcement_setup_routes(
+    app, login_required, _is_mbl, _cached_guild, _guild_icon_url,
+)
+
 from .application_setup_routes import register_application_setup_routes
 register_application_setup_routes(
     app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url,

@@ -21,6 +21,8 @@ FEATURE_CATALOG = {
     "applications": ("📋", "Bewerbungs-System", "ApplicationsCog", "bewerbung_bearbeiten", "/bewerbung bearbeiten"),
     "welcomer": ("👋", "Willkommens-Nachrichten", "WelcomerCog", "welcomer_bearbeiten", "/welcomer bearbeiten"),
     "media": ("📷", "Medien-Weiterleitung", "MediaCog", "media_bearbeiten", "/media bearbeiten"),
+    "cc-insel": ("🌉", "cc-insel Ticket-Anbindung", "CCInselSetupCog", "cc_insel_setup", "/cc_insel setup"),
+    "cc-announcements": ("🔔", "CC-Ankündigungen", "CCAnnouncementCog", "announcement_setup", "/cc_ankuendigungen setup"),
     "voice": ("🎙️", "Voice Channel Creator", "VoiceCog", "voice_bearbeiten", "/voice bearbeiten"),
     "moderation": ("🛡️", "Moderation", "ModerationCog", "moderation_bearbeiten", "/moderation bearbeiten"),
     "spieleabend": ("🎮", "Spieleabende", "SpielabendCog", "spieleabend_bearbeiten", "/spieleabend bearbeiten"),
