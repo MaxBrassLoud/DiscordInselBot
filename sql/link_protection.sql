@@ -38,6 +38,17 @@ CREATE TABLE IF NOT EXISTS link_protection_user_allow (
     PRIMARY KEY (server_id, user_id)
 );
 
+-- Dauerhafte Link-Freigaben für alle Mitglieder einer Rolle
+CREATE TABLE IF NOT EXISTS link_protection_role_allow (
+    server_id TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now(),
+    PRIMARY KEY (server_id, role_id)
+);
+ALTER TABLE public.link_protection_role_allow ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.link_protection_role_allow FROM anon, authenticated;
+GRANT ALL ON TABLE public.link_protection_role_allow TO service_role;
+
 -- Tabelle für Logs
 CREATE TABLE IF NOT EXISTS link_protection_logs (
     id BIGSERIAL PRIMARY KEY,

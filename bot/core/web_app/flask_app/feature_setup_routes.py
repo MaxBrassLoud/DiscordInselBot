@@ -66,12 +66,14 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             allowed = sb.table("link_protection_allowed").select("id,url,channel_id,user_id,created_by,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             platforms = sb.table("link_protection_platform_whitelist").select("id,platform,channel_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             user_allows = sb.table("link_protection_user_allow").select("user_id,allowed_until,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            allowed_roles = sb.table("link_protection_role_allow").select("role_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             guild = _cached_guild(server_id)
             return jsonify({
                 "config": result.data[0] if result.data else {},
                 "allowed_links": allowed,
                 "platform_channels": platforms,
                 "allowed_users": user_allows,
+                "allowed_roles": allowed_roles,
                 "guild": {"name": guild.get("name", server_id) if guild else server_id},
             })
         except Exception as error:
@@ -223,6 +225,45 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         try:
             from bot.core.supabase_client import get_service_supabase
             get_service_supabase().table("link_protection_user_allow").delete().eq("server_id", server_id).eq("user_id", user_id).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-roles", methods=["POST"])
+    @login_required
+    def api_add_linkprotection_allowed_role(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        role_id = str((request.get_json() or {}).get("role_id") or "").strip()
+        if not re.fullmatch(r"\d{17,20}", role_id):
+            return jsonify({"error": "Wähle eine gültige Rolle aus."}), 400
+        try:
+            roles = _bot_get(f"/guilds/{server_id}/roles")
+            if not isinstance(roles, list) or not any(
+                str(role.get("id")) == role_id and role.get("name") != "@everyone"
+                for role in roles
+            ):
+                return jsonify({"error": "Diese Rolle gehört nicht zu diesem Server."}), 400
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_role_allow").upsert(
+                {"server_id": server_id, "role_id": role_id}, on_conflict="server_id,role_id"
+            ).execute()
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/allowed-roles/<role_id>", methods=["DELETE"])
+    @login_required
+    def api_delete_linkprotection_allowed_role(server_id, role_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        if not re.fullmatch(r"\d{17,20}", role_id):
+            return jsonify({"error": "Ungültige Rollen-ID."}), 400
+        try:
+            from bot.core.supabase_client import get_service_supabase
+            get_service_supabase().table("link_protection_role_allow").delete().eq(
+                "server_id", server_id
+            ).eq("role_id", role_id).execute()
             return jsonify({"ok": True})
         except Exception as error:
             return jsonify({"error": str(error)}), 500

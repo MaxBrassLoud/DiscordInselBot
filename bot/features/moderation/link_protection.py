@@ -227,6 +227,36 @@ def _remove_user_allow(server_id: str, user_id: str):
         logger.error(f"[link_protection] _remove_user_allow: {e}")
 
 
+def _get_allowed_roles(server_id: str) -> Set[str]:
+    """Return role IDs with a permanent link exemption in this server."""
+    try:
+        rows = (get_supabase().table("link_protection_role_allow")
+                .select("role_id").eq("server_id", server_id).execute().data or [])
+        return {str(row["role_id"]) for row in rows if row.get("role_id")}
+    except Exception as e:
+        logger.error("[link_protection] _get_allowed_roles: %s", e)
+        return set()
+
+
+def _allow_role(server_id: str, role_id: str):
+    try:
+        get_supabase().table("link_protection_role_allow").upsert(
+            {"server_id": server_id, "role_id": str(role_id)},
+            on_conflict="server_id,role_id",
+        ).execute()
+    except Exception as e:
+        logger.error("[link_protection] _allow_role: %s", e)
+
+
+def _remove_allowed_role(server_id: str, role_id: str):
+    try:
+        get_supabase().table("link_protection_role_allow").delete().eq(
+            "server_id", server_id
+        ).eq("role_id", str(role_id)).execute()
+    except Exception as e:
+        logger.error("[link_protection] _remove_allowed_role: %s", e)
+
+
 def _log_action(server_id: str, action: str, user_id: str, target_url: str, moderator_id: Optional[str] = None):
     """Loggt eine Link-Protection-Aktion."""
     try:
@@ -608,6 +638,42 @@ class LinkProtectionCog(commands.Cog):
             ephemeral=True
         )
 
+    @linkprotection.command(name="role_allow", description="[Admin] Erlaube einer Rolle dauerhaft Links zu senden")
+    @app_commands.describe(role="Rolle, deren Mitglieder Links senden dürfen")
+    async def role_allow(self, interaction: discord.Interaction, role: discord.Role):
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
+            return
+        _allow_role(str(interaction.guild_id), str(role.id))
+        await interaction.response.send_message(
+            f"✅ Mitglieder mit {role.mention} dürfen dauerhaft Links senden.", ephemeral=True
+        )
+
+    @linkprotection.command(name="role_remove", description="[Admin] Entferne die dauerhafte Link-Freigabe einer Rolle")
+    @app_commands.describe(role="Rolle, deren Link-Freigabe entfernt wird")
+    async def role_remove(self, interaction: discord.Interaction, role: discord.Role):
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
+            return
+        _remove_allowed_role(str(interaction.guild_id), str(role.id))
+        await interaction.response.send_message(
+            f"✅ Die Link-Freigabe für {role.mention} wurde entfernt.", ephemeral=True
+        )
+
+    @linkprotection.command(name="role_list", description="Zeige dauerhaft freigeschaltete Rollen")
+    async def role_list(self, interaction: discord.Interaction):
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
+            return
+        role_ids = await asyncio.to_thread(_get_allowed_roles, str(interaction.guild_id))
+        mentions = [f"<@&{role_id}>" for role_id in sorted(role_ids)]
+        embed = discord.Embed(
+            title="👥 Dauerhaft freigeschaltete Rollen",
+            description="\n".join(mentions) if mentions else "Keine Rollen freigeschaltet.",
+            color=discord.Color.blurple(),
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
     @linkprotection.command(name="user_list", description="Zeige alle temporär freigeschalteten User")
     async def user_list(self, interaction: discord.Interaction):
         if not has_admin_rights(interaction):
@@ -680,12 +746,14 @@ class LinkProtectionCog(commands.Cog):
         if not urls:
             return
 
-        allowed_links, whitelisted_yt, whitelisted_tw, user_is_allowed = await asyncio.gather(
+        allowed_links, whitelisted_yt, whitelisted_tw, user_is_allowed, allowed_role_ids = await asyncio.gather(
             asyncio.to_thread(_get_allowed_links, server_id),
             asyncio.to_thread(_get_whitelisted_channels, server_id, "youtube"),
             asyncio.to_thread(_get_whitelisted_channels, server_id, "twitch"),
             asyncio.to_thread(_is_user_allowed, server_id, str(message.author.id)),
+            asyncio.to_thread(_get_allowed_roles, server_id),
         )
+        role_is_allowed = any(str(role.id) in allowed_role_ids for role in getattr(message.author, "roles", ()))
 
         if message.author.guild_permissions.administrator:
             return
@@ -703,7 +771,7 @@ class LinkProtectionCog(commands.Cog):
             if tw_channel and tw_channel in whitelisted_tw:
                 continue
 
-            if user_is_allowed:
+            if user_is_allowed or role_is_allowed:
                 continue
 
             blocked_url = url
@@ -960,6 +1028,17 @@ CREATE TABLE IF NOT EXISTS link_protection_user_allow (
     created_at TIMESTAMPTZ DEFAULT now(),
     PRIMARY KEY (server_id, user_id)
 );
+
+-- Dauerhafte Link-Freigaben für alle Mitglieder einer Rolle
+CREATE TABLE IF NOT EXISTS link_protection_role_allow (
+    server_id TEXT NOT NULL,
+    role_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT now(),
+    PRIMARY KEY (server_id, role_id)
+);
+ALTER TABLE public.link_protection_role_allow ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.link_protection_role_allow FROM anon, authenticated;
+GRANT ALL ON TABLE public.link_protection_role_allow TO service_role;
 
 -- Tabelle für Logs
 CREATE TABLE IF NOT EXISTS link_protection_logs (
