@@ -287,7 +287,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         try:
             from bot.core.supabase_client import get_service_supabase
             from bot.features.moderation.raid.word_store import DEFAULT_CONFIG
-            result = get_service_supabase().table("word_filter_config").select("*").eq(
+            sb = get_service_supabase()
+            result = sb.table("word_filter_config").select("*").eq(
                 "server_id", server_id
             ).limit(1).execute()
             config = dict(DEFAULT_CONFIG)
@@ -297,20 +298,41 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             roles_data = _bot_get(f"/guilds/{server_id}/roles")
             if not isinstance(channels_data, list) or not isinstance(roles_data, list):
                 return jsonify({"error": "Discord-Kanäle oder Rollen konnten nicht geladen werden."}), 502
-            channels = [
-                {"id": channel["id"], "name": channel["name"], "type": channel["type"]}
-                for channel in channels_data if channel.get("type") in (0, 2, 4, 5)
-            ]
             roles = [
                 {"id": role["id"], "name": role["name"], "color": role.get("color", 0), "position": role.get("position", 0)}
                 for role in sorted(roles_data, key=lambda row: -row.get("position", 0))
                 if role.get("name") != "@everyone"
             ]
+            categories = {
+                str(channel.get("id")): channel.get("name", "Kategorie")
+                for channel in channels_data if channel.get("type") == 4
+            }
+            channels = [
+                {
+                    "id": channel["id"],
+                    "name": channel["name"],
+                    "type": channel["type"],
+                    "position": channel.get("position", 0),
+                    "parent_id": channel.get("parent_id"),
+                    "category_name": categories.get(str(channel.get("parent_id")), "Ohne Kategorie"),
+                }
+                for channel in channels_data
+                if channel.get("type") in (0, 5, 10, 11, 12)
+            ]
+            channels.sort(key=lambda channel: (
+                str(channel.get("category_name") or "").casefold(),
+                int(channel.get("position") or 0),
+                str(channel.get("name") or "").casefold(),
+            ))
+            entries = sb.table("word_filter_entries").select(
+                "id,pattern,match_type,action,severity,fuzzy,bypass_urls,bypass_code,note,enabled,hit_count,created_at,updated_at"
+            ).eq("server_id", server_id).order("id").execute().data or []
             guild = _cached_guild(server_id)
             return jsonify({
                 "config": config,
                 "channels": channels,
                 "roles": roles,
+                "entries": entries,
                 "guild": {"name": guild.get("name", server_id) if guild else server_id},
             })
         except Exception as error:
@@ -322,7 +344,9 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         user = session["user"]
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
-        body = request.get_json() or {}
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Die Eingaben sind ungültig."}), 400
         from bot.features.moderation.raid.word_store import ACTIONS, DEFAULT_CONFIG
         action = body.get("default_action", DEFAULT_CONFIG["default_action"])
         try:
@@ -334,6 +358,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not 1 <= timeout <= 40320:
             return jsonify({"error": "Die Timeout-Dauer muss zwischen 1 und 40320 Minuten liegen."}), 400
         log_channel_id = str(body.get("log_channel_id") or "")
+        if log_channel_id and not re.fullmatch(r"\d{17,20}", log_channel_id):
+            return jsonify({"error": "Der Meldekanal ist ungültig."}), 400
         if body.get("enabled") and not log_channel_id:
             return jsonify({"error": "Wähle vor dem Aktivieren einen Log-Kanal."}), 400
         fields = {}
@@ -341,6 +367,8 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             values = body.get(key, [])
             if not isinstance(values, list) or len(values) > 10:
                 return jsonify({"error": "Wähle höchstens zehn Ausnahmen pro Bereich."}), 400
+            if any(not re.fullmatch(r"\d{17,20}", str(value)) for value in values):
+                return jsonify({"error": "Eine Kanal- oder Rollen-Ausnahme ist ungültig."}), 400
             fields[key] = ",".join(str(value) for value in values)
         fields.update({
             "enabled": bool(body.get("enabled")),
@@ -363,6 +391,218 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             if cog:
                 cog.invalidate(int(server_id))
             return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/wordfilter/<server_id>/entries", methods=["POST"])
+    @login_required
+    def api_add_wordfilter_entry(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Die Eingaben sind ungültig."}), 400
+        pattern = str(body.get("pattern") or "").strip()
+        match_type = str(body.get("match_type") or "word").strip()
+        action = str(body.get("action") or "").strip() or None
+        note = str(body.get("note") or "").strip() or None
+        if match_type not in ("word", "token", "substring", "regex"):
+            return jsonify({"error": "Wähle eine gültige Trefferart."}), 400
+        if action is not None and action not in ("delete", "warn", "timeout"):
+            return jsonify({"error": "Wähle eine gültige Trefferaktion."}), 400
+        if note and len(note) > 500:
+            return jsonify({"error": "Die Notiz darf höchstens 500 Zeichen lang sein."}), 400
+        from bot.features.moderation.raid.matcher import validate_pattern
+        valid, message = validate_pattern(pattern, match_type)
+        if not valid:
+            return jsonify({"error": message}), 400
+        try:
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
+            duplicate = sb.table("word_filter_entries").select("id").eq(
+                "server_id", server_id
+            ).eq("pattern", pattern).limit(1).execute()
+            if duplicate.data:
+                return jsonify({"error": "Dieses Wort steht bereits in der Filterliste."}), 409
+            result = sb.table("word_filter_entries").insert({
+                "server_id": server_id,
+                "pattern": pattern,
+                "match_type": match_type,
+                "action": action,
+                "fuzzy": bool(body.get("fuzzy", True)),
+                "bypass_urls": bool(body.get("bypass_urls", True)),
+                "bypass_code": bool(body.get("bypass_code", True)),
+                "note": note,
+                "enabled": bool(body.get("enabled", True)),
+                "created_by": str(session["user"].get("id", "web")),
+            }).select("*").execute()
+            row = (result.data or [None])[0]
+            if not row:
+                raise RuntimeError("Der Eintrag wurde nicht zurückgegeben.")
+            from .app import get_bot_instance
+            bot = get_bot_instance()
+            cog = bot.get_cog("WordFilterCog") if bot else None
+            if cog:
+                cog.invalidate(int(server_id))
+            return jsonify({"ok": True, "entry": row})
+        except Exception as error:
+            message = str(error)
+            if "duplicate" in message.lower() or "unique" in message.lower():
+                return jsonify({"error": "Dieses Wort steht bereits in der Filterliste."}), 409
+            return jsonify({"error": message}), 500
+
+    @app.route("/api/setup/wordfilter/<server_id>/entries/<int:entry_id>", methods=["PUT"])
+    @login_required
+    def api_update_wordfilter_entry(server_id, entry_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Die Eingaben sind ungültig."}), 400
+        pattern = str(body.get("pattern") or "").strip()
+        match_type = str(body.get("match_type") or "word").strip()
+        action = str(body.get("action") or "").strip() or None
+        note = str(body.get("note") or "").strip() or None
+        if match_type not in ("word", "token", "substring", "regex"):
+            return jsonify({"error": "Wähle eine gültige Trefferart."}), 400
+        if action is not None and action not in ("delete", "warn", "timeout"):
+            return jsonify({"error": "Wähle eine gültige Trefferaktion."}), 400
+        if note and len(note) > 500:
+            return jsonify({"error": "Die Notiz darf höchstens 500 Zeichen lang sein."}), 400
+        from bot.features.moderation.raid.matcher import validate_pattern
+        valid, message = validate_pattern(pattern, match_type)
+        if not valid:
+            return jsonify({"error": message}), 400
+        try:
+            from bot.core.supabase_client import get_service_supabase
+            sb = get_service_supabase()
+            existing = sb.table("word_filter_entries").select("id").eq(
+                "server_id", server_id
+            ).eq("id", entry_id).limit(1).execute()
+            if not existing.data:
+                return jsonify({"error": "Dieser Filtereintrag wurde nicht gefunden."}), 404
+            duplicate = sb.table("word_filter_entries").select("id").eq(
+                "server_id", server_id
+            ).eq("pattern", pattern).neq("id", entry_id).limit(1).execute()
+            if duplicate.data:
+                return jsonify({"error": "Dieses Wort steht bereits in der Filterliste."}), 409
+            result = sb.table("word_filter_entries").update({
+                "pattern": pattern,
+                "match_type": match_type,
+                "action": action,
+                "fuzzy": bool(body.get("fuzzy", True)),
+                "bypass_urls": bool(body.get("bypass_urls", True)),
+                "bypass_code": bool(body.get("bypass_code", True)),
+                "note": note,
+                "enabled": bool(body.get("enabled", True)),
+            }).eq("server_id", server_id).eq("id", entry_id).select("*").execute()
+            row = (result.data or [None])[0]
+            if not row:
+                raise RuntimeError("Der Eintrag konnte nicht aktualisiert werden.")
+            from .app import get_bot_instance
+            bot = get_bot_instance()
+            cog = bot.get_cog("WordFilterCog") if bot else None
+            if cog:
+                cog.invalidate(int(server_id))
+            return jsonify({"ok": True, "entry": row})
+        except Exception as error:
+            message = str(error)
+            if "duplicate" in message.lower() or "unique" in message.lower():
+                return jsonify({"error": "Dieses Wort steht bereits in der Filterliste."}), 409
+            return jsonify({"error": message}), 500
+
+    @app.route("/api/setup/wordfilter/<server_id>/entries/<int:entry_id>", methods=["DELETE"])
+    @login_required
+    def api_delete_wordfilter_entry(server_id, entry_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        try:
+            from bot.core.supabase_client import get_service_supabase
+            result = get_service_supabase().table("word_filter_entries").delete().eq(
+                "server_id", server_id
+            ).eq("id", entry_id).select("id").execute()
+            if not result.data:
+                return jsonify({"error": "Dieser Filtereintrag wurde nicht gefunden."}), 404
+            from .app import get_bot_instance
+            bot = get_bot_instance()
+            cog = bot.get_cog("WordFilterCog") if bot else None
+            if cog:
+                cog.invalidate(int(server_id))
+            return jsonify({"ok": True})
+        except Exception as error:
+            return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/wordfilter/<server_id>/test", methods=["POST"])
+    @login_required
+    def api_test_wordfilter(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json(silent=True) or {}
+        if not isinstance(body, dict):
+            return jsonify({"error": "Die Eingaben sind ungültig."}), 400
+        text = str(body.get("text") or "")
+        if len(text) > 3000:
+            return jsonify({"error": "Der Testtext darf höchstens 3000 Zeichen lang sein."}), 400
+        selected_ids = body.get("entry_ids", [])
+        selected_only = bool(body.get("selected_only"))
+        if not isinstance(selected_ids, list) or len(selected_ids) > 1000:
+            return jsonify({"error": "Die Auswahl der Testwörter ist ungültig."}), 400
+        try:
+            from bot.core.supabase_client import get_service_supabase
+            from bot.features.moderation.raid.matcher import build_matcher
+            from bot.features.moderation.raid.word_store import WordEntry
+            from bot.features.moderation.raid.word_filter import (
+                FIX_STICKER_BUG,
+                _CUSTOM_EMOJI_RE,
+                _MENTION_RE,
+            )
+            sb = get_service_supabase()
+            query = sb.table("word_filter_entries").select("*").eq("server_id", server_id)
+            if selected_only and selected_ids:
+                valid_ids = []
+                for raw_id in selected_ids:
+                    try:
+                        valid_ids.append(int(raw_id))
+                    except (TypeError, ValueError):
+                        return jsonify({"error": "Die Auswahl der Testwörter ist ungültig."}), 400
+                query = query.in_("id", valid_ids)
+            elif selected_only:
+                rows = []
+            else:
+                query = query.eq("enabled", True)
+            if not selected_only or selected_ids:
+                rows = query.order("id").execute().data or []
+            entries = [WordEntry.from_row(row) for row in rows]
+            # Ausgewählte Regeln dürfen auch dann probeweise getestet werden,
+            # wenn sie gerade deaktiviert sind.
+            for entry in entries:
+                entry.enabled = True
+            allowed = sb.table("word_filter_allow").select("pattern").eq(
+                "server_id", server_id
+            ).execute().data or []
+            matcher = build_matcher(entries, [row.get("pattern", "") for row in allowed])
+            checked_text = text
+            if FIX_STICKER_BUG:
+                checked_text = _CUSTOM_EMOJI_RE.sub(" ", checked_text)
+                checked_text = _MENTION_RE.sub(" ", checked_text)
+            matches = matcher.check_all(checked_text, limit=30) if checked_text.strip() else []
+            config = sb.table("word_filter_config").select("default_action").eq(
+                "server_id", server_id
+            ).limit(1).execute().data
+            default_action = (config[0].get("default_action") if config else None) or "timeout"
+            return jsonify({
+                "matches": [{
+                    "entry_id": match.entry.entry_id,
+                    "pattern": match.pattern,
+                    "method": match.method,
+                    "reason": match.reason,
+                    "confidence": round(match.confidence * 100),
+                    "matched_text": match.matched_text,
+                    "action": match.entry.action or default_action,
+                } for match in matches],
+                "tested_count": len(entries),
+                "sanitized": checked_text != text,
+            })
         except Exception as error:
             return jsonify({"error": str(error)}), 500
 

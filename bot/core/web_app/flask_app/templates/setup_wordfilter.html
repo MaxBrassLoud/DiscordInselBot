@@ -5,77 +5,392 @@
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
-  <script src="{{ url_for('static', filename='js/setup-editor.js', v='wordfilter-20261223-2') }}"></script>
+  <script src="{{ url_for('static', filename='js/setup-editor.js', v='wordfilter-20261223-3') }}"></script>
   <style>
-    .setup-body{max-width:760px;margin:auto;padding:24px}.panel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px}
-    .field{margin:18px 0}.field label{display:block;color:var(--text2);font-weight:600;margin-bottom:6px}
-    .field select,.field input{width:100%;box-sizing:border-box;padding:10px;background:var(--bg-surface);border:1px solid var(--border);border-radius:var(--r-sm);color:var(--text);font:inherit}
-    .field-hint{margin-top:5px;color:var(--text3);font-size:.8rem}.toggle-row{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
-    .toggle-label{font-weight:650}.toggle-sub{font-size:.8rem;color:var(--text3)}
-    button{padding:10px 18px;border:0;border-radius:var(--r-sm);background:var(--primary-hover);color:var(--on-primary);font:inherit;font-weight:650}
+    .setup-body{width:calc(100% - 2rem);max-width:1000px;margin:auto;padding:clamp(1rem,3vw,2rem) 0 4rem}
+    .wf-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin:0 0 1.25rem}
+    .wf-heading h1{margin:.1rem 0 .4rem;font-size:clamp(1.7rem,4vw,2.25rem)}
+    .wf-heading p,.wf-muted{margin:.25rem 0;color:var(--text2);line-height:1.5}
+    .wf-status,.wf-badge{display:inline-flex;align-items:center;gap:.45rem;border:1px solid var(--border);border-radius:999px;padding:.3rem .7rem;color:var(--text2);font-size:.82rem;white-space:nowrap}
+    .wf-status::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:#89918e}
+    .wf-status.is-on::before{background:#45c68a}
+    .wf-card{min-width:0;margin:1rem 0;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:clamp(1rem,2.5vw,1.5rem)}
+    .wf-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
+    .wf-card h2{margin:0 0 .25rem;font-size:1.15rem}
+    .wf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+    .wf-field{min-width:0}.wf-field label,.wf-label{display:block;margin-bottom:.4rem;font-size:.88rem;font-weight:650;color:var(--text2)}
+    .wf-field input:not([type=checkbox]),.wf-field select,.wf-field textarea,.wf-search{box-sizing:border-box;width:100%;min-width:0;padding:.65rem .75rem;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg-surface);color:var(--text);font:inherit}
+    .wf-field textarea{min-height:7.5rem;resize:vertical;line-height:1.5}
+    .wf-hint{margin:.4rem 0 0;color:var(--text3);font-size:.8rem;line-height:1.4}
+    .wf-switches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem 1rem;margin:1rem 0}
+    .wf-switch{display:flex;align-items:flex-start;gap:.65rem;padding:.7rem 0;border-bottom:1px solid var(--border);cursor:pointer}
+    .wf-switch input{width:1.1rem;height:1.1rem;margin:.1rem 0 0;accent-color:var(--primary)}
+    .wf-switch strong{display:block;font-size:.9rem}.wf-switch small{display:block;margin-top:.18rem;color:var(--text3);line-height:1.4}
+    .wf-btn{display:inline-flex;justify-content:center;align-items:center;gap:.4rem;min-height:2.4rem;padding:.5rem .85rem;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg-surface);color:var(--text);font:inherit;font-weight:650;cursor:pointer}
+    .wf-btn:hover{border-color:var(--primary);background:var(--bg-hover)}.wf-btn:disabled{opacity:.55;cursor:wait}
+    .wf-btn-primary{border-color:transparent;background:var(--primary-hover);color:var(--on-primary)}
+    .wf-btn-danger{color:#ff8585}.wf-btn-small{min-height:2rem;padding:.35rem .6rem;font-size:.8rem}
+    .wf-actions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+    .wf-search-row{display:flex;align-items:center;gap:.6rem;flex:1;min-width:min(100%,14rem)}
+    .wf-rule-list{display:grid;gap:.55rem;margin-top:1rem}
+    .wf-rule{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.75rem;align-items:center;padding:.85rem;border:1px solid var(--border);border-radius:var(--r);background:var(--bg-surface)}
+    .wf-rule-main{min-width:0}.wf-rule-title{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;font-weight:700;overflow-wrap:anywhere}
+    .wf-rule-note{margin:.3rem 0 0;color:var(--text3);font-size:.82rem;overflow-wrap:anywhere}
+    .wf-badge{padding:.12rem .5rem;font-size:.72rem}.wf-badge-on{color:#70d9a8;border-color:#337456}.wf-badge-off{color:var(--text3)}
+    .wf-empty{padding:1.25rem;border:1px dashed var(--border);border-radius:var(--r);color:var(--text2);text-align:center}
+    .wf-picker{border:1px solid var(--border);border-radius:var(--r);overflow:hidden}
+    .wf-picker-tools{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem;padding:.65rem;background:var(--bg-surface);border-bottom:1px solid var(--border)}
+    .wf-picker-list{max-height:17rem;overflow:auto;padding:.25rem .55rem}
+    .wf-option{display:flex;align-items:center;gap:.65rem;min-height:2.5rem;padding:.4rem .3rem;border-bottom:1px solid color-mix(in srgb,var(--border) 60%,transparent);cursor:pointer}
+    .wf-option:last-child{border-bottom:0}.wf-option input{width:1rem;height:1rem;accent-color:var(--primary);flex:0 0 auto}
+    .wf-option-copy{min-width:0;flex:1}.wf-option-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .wf-option-meta{display:block;color:var(--text3);font-size:.74rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .wf-role-dot{width:.65rem;height:.65rem;border-radius:50%;flex:0 0 auto;border:1px solid var(--border)}
+    .wf-count{align-self:center;color:var(--text2);font-size:.8rem;white-space:nowrap}
+    .wf-test-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(15rem,.8fr);gap:1rem;align-items:start}
+    .wf-scope{display:flex;flex-wrap:wrap;gap:.75rem;margin:.5rem 0 .75rem}
+    .wf-scope label{display:flex;align-items:center;gap:.4rem;color:var(--text2);font-size:.85rem;cursor:pointer}
+    .wf-scope input{accent-color:var(--primary)}
+    .wf-test-results{margin-top:1rem}.wf-result{padding:.75rem;border:1px solid var(--border);border-radius:var(--r);margin-top:.5rem}
+    .wf-result strong{overflow-wrap:anywhere}.wf-result p{margin:.3rem 0 0;color:var(--text2);font-size:.84rem}
+    .wf-result-hit{border-color:#b67242}.wf-result-ok{border-color:#337456;color:#70d9a8}
+    .wf-savebar{position:sticky;bottom:.5rem;z-index:2;display:flex;justify-content:flex-end;gap:.75rem;align-items:center;margin-top:1rem;padding:.7rem;background:color-mix(in srgb,var(--bg-card) 94%,transparent);border:1px solid var(--border);border-radius:var(--r);backdrop-filter:blur(12px)}
+    .wf-message{margin-right:auto;color:var(--text2);font-size:.85rem}
+    dialog.wf-dialog{width:min(94vw,36rem);max-height:90vh;overflow:auto;padding:0;color:var(--text);background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg)}
+    dialog.wf-dialog::backdrop{background:rgb(0 0 0/.62)}.wf-dialog-inner{padding:1.25rem}.wf-dialog h2{margin:0 0 1rem}
+    .wf-dialog-grid{display:grid;grid-template-columns:1fr 1fr;gap:.85rem}.wf-dialog-footer{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1.1rem}
+    @media(max-width:700px){.setup-body{width:calc(100% - 1.2rem)}.wf-grid,.wf-switches,.wf-test-layout,.wf-dialog-grid{grid-template-columns:minmax(0,1fr)}.wf-heading{flex-direction:column}.wf-rule{grid-template-columns:minmax(0,1fr)}.wf-rule .wf-actions{justify-content:flex-start}.wf-picker-tools{grid-template-columns:minmax(0,1fr)}.wf-count{padding-left:.2rem}.wf-savebar{bottom:.25rem}}
   </style>
 </head><body class="detail-body setup-editor">
   <header class="detail-topbar"><a class="back-link" href="{{ url_for('setup_overview', server_id=server_id) }}">‹ Zur Übersicht</a><span class="topbar-sep">/</span><strong>Wortfilter</strong><span id="topbarGuild" style="margin-left:auto"></span></header>
-  <div class="toast-container" id="toastContainer" role="status"></div>
+  <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
   {% include '_setup_loading.html' %}
-  <main class="setup-body" inert><section class="panel-card">
-    <h1>Wortfilter einrichten</h1>
-    <p>Lege fest, wie Treffer behandelt werden und welche Kanäle oder Rollen der Filter überspringt.</p>
-    <label class="toggle-row"><span><span class="toggle-label">Wortfilter aktiv</span><br><span class="toggle-sub">Treffer werden moderiert</span></span><input id="enabled" type="checkbox"></label>
-    <label class="toggle-row"><span><span class="toggle-label">Trockenlauf</span><br><span class="toggle-sub">Treffer protokollieren, ohne Nachrichten zu moderieren</span></span><input id="dry_run" type="checkbox"></label>
-    <label class="toggle-row"><span><span class="toggle-label">Nachrichten löschen</span><br><span class="toggle-sub">Gefundene Nachrichten entfernen</span></span><input id="delete_message" type="checkbox"></label>
-    <label class="toggle-row"><span><span class="toggle-label">Betroffene Mitglieder benachrichtigen</span><br><span class="toggle-sub">Eine private Nachricht senden</span></span><input id="notify_user" type="checkbox"></label>
-    <label class="toggle-row"><span><span class="toggle-label">Bearbeitete Nachrichten prüfen</span><br><span class="toggle-sub">Änderungen ebenfalls untersuchen</span></span><input id="check_edits" type="checkbox"></label>
-    <div class="field"><label for="default_action">Aktion bei einem Treffer</label><select id="default_action"><option value="delete">Nachricht löschen</option><option value="warn">Löschen und verwarnen</option><option value="timeout">Löschen und Timeout</option></select></div>
-    <div class="field"><label for="timeout_minutes">Timeout in Minuten</label><input id="timeout_minutes" type="number" min="1" max="40320"><div class="field-hint">1 bis 40320 Minuten (höchstens 28 Tage).</div></div>
-    <div class="field"><label for="log_channel_id">Meldekanal</label><select id="log_channel_id"></select><div class="field-hint">Erforderlich, wenn der Wortfilter aktiv ist.</div></div>
-    <div class="field"><label for="exempt_channel_ids">Ausnahmekanäle</label><select id="exempt_channel_ids" multiple size="7"></select><div class="field-hint">Strg oder Cmd gedrückt halten, um mehrere Kanäle auszuwählen. Höchstens zehn.</div></div>
-    <div class="field"><label for="exempt_role_ids">Ausnahmerollen</label><select id="exempt_role_ids" multiple size="7"></select><div class="field-hint">Mitglieder mit diesen Rollen werden übersprungen.</div></div>
-    <button onclick="submitSetup(this, saveConfig)">Einstellungen speichern</button>
-    <div id="formMessage" class="field-hint" role="status"></div>
-  </section></main>
+  <main class="setup-body" inert>
+    <div class="wf-heading"><div><h1>Wortfilter</h1><p>Verwalte verbotene Wörter, prüfe Beispieltexte und lege Ausnahmen fest.</p></div><span class="wf-status" id="statusBadge">Wird geladen</span></div>
+
+    <section class="wf-card" aria-labelledby="settingsTitle">
+      <div class="wf-card-head"><div><h2 id="settingsTitle">Schutzverhalten</h2><p class="wf-muted">Lege fest, was bei einem Treffer passiert.</p></div></div>
+      <div class="wf-switches">
+        <label class="wf-switch"><input id="enabled" type="checkbox"><span><strong>Wortfilter aktiv</strong><small>Aktive Regeln werden auf neue Nachrichten angewendet.</small></span></label>
+        <label class="wf-switch"><input id="dry_run" type="checkbox"><span><strong>Trockenlauf</strong><small>Treffer protokollieren, ohne Mitglieder zu moderieren.</small></span></label>
+        <label class="wf-switch"><input id="delete_message" type="checkbox"><span><strong>Treffernachricht löschen</strong><small>Nachrichten mit einem Treffer entfernen.</small></span></label>
+        <label class="wf-switch"><input id="notify_user" type="checkbox"><span><strong>Mitglied benachrichtigen</strong><small>Bei Verwarnung oder Timeout eine private Nachricht senden.</small></span></label>
+        <label class="wf-switch"><input id="check_edits" type="checkbox"><span><strong>Bearbeitungen prüfen</strong><small>Auch nachträglich bearbeitete Nachrichten prüfen.</small></span></label>
+      </div>
+      <div class="wf-grid">
+        <div class="wf-field"><label for="default_action">Standardaktion</label><select id="default_action"><option value="delete">Nachricht löschen</option><option value="warn">Löschen und verwarnen</option><option value="timeout">Löschen und Timeout</option></select></div>
+        <div class="wf-field"><label for="timeout_minutes">Timeout in Minuten</label><input id="timeout_minutes" type="number" min="1" max="40320"><p class="wf-hint">1 bis 40320 Minuten (höchstens 28 Tage).</p></div>
+        <div class="wf-field"><label for="log_channel_id">Meldekanal</label><select id="log_channel_id"></select><p class="wf-hint">Wähle einen Textkanal, bevor du den Filter aktivierst.</p></div>
+      </div>
+    </section>
+
+    <section class="wf-card" aria-labelledby="entriesTitle">
+      <div class="wf-card-head"><div><h2 id="entriesTitle">Filterwörter</h2><p class="wf-muted">Einträge hinzufügen, bearbeiten, deaktivieren oder entfernen.</p></div><button class="wf-btn wf-btn-primary" type="button" id="addEntryButton">＋ Wort hinzufügen</button></div>
+      <div class="wf-actions"><label class="wf-search-row"><span class="wf-label" style="margin:0">Suchen</span><input id="entrySearch" class="wf-search" type="search" placeholder="Wort oder Notiz eingeben" autocomplete="off"></label><span class="wf-count" id="entryCount"></span></div>
+      <div class="wf-rule-list" id="entryList"></div>
+      <div class="wf-empty" id="entryEmpty" hidden>Keine Filterwörter gefunden. Füge den ersten Eintrag hinzu.</div>
+    </section>
+
+    <section class="wf-card" aria-labelledby="testTitle">
+      <div class="wf-card-head"><div><h2 id="testTitle">Filter testen</h2><p class="wf-muted">Teste einen Beispieltext mit der echten Erkennungslogik des Bots. Dabei wird nichts gelöscht oder moderiert.</p></div></div>
+      <div class="wf-test-layout">
+        <div class="wf-field"><label for="testText">Beispieltext</label><textarea id="testText" maxlength="3000" placeholder="Schreibe einen Beispielsatz oder füge unten ein Filterwort ein …"></textarea><div class="wf-actions" style="justify-content:space-between;margin-top:.6rem"><span class="wf-hint" id="testHint">Bis zu 3000 Zeichen.</span><button class="wf-btn wf-btn-primary" type="button" id="runTestButton">Text prüfen</button></div><div class="wf-test-results" id="testResults" aria-live="polite"></div></div>
+        <div><span class="wf-label">Zu prüfende Regeln</span><div class="wf-scope"><label><input type="radio" name="testScope" value="active" checked> Alle aktiven</label><label><input type="radio" name="testScope" value="selected"> Auswahl</label></div><div class="wf-picker"><div class="wf-picker-tools"><input id="testRuleSearch" class="wf-search" type="search" placeholder="Regeln suchen" autocomplete="off"><span class="wf-count" id="testRuleCount"></span></div><div class="wf-actions" style="padding:.45rem .6rem;border-bottom:1px solid var(--border)"><button class="wf-btn wf-btn-small" type="button" id="testSelectAll">Alle auswählen</button><button class="wf-btn wf-btn-small" type="button" id="testSelectNone">Auswahl leeren</button></div><div class="wf-picker-list" id="testRuleList"></div></div><p class="wf-hint">Bei „Alle aktiven“ werden nur eingeschaltete Regeln geprüft. In der Auswahl kannst du auch deaktivierte Wörter testen.</p></div>
+      </div>
+    </section>
+
+    <section class="wf-card" aria-labelledby="exemptionsTitle">
+      <div class="wf-card-head"><div><h2 id="exemptionsTitle">Ausnahmen</h2><p class="wf-muted">Mitglieder mit diesen Rollen und Nachrichten in diesen Kanälen werden übersprungen.</p></div></div>
+      <div class="wf-grid">
+        <div><div class="wf-picker-tools"><input id="channelSearch" class="wf-search" type="search" placeholder="Kanäle suchen" autocomplete="off"><span class="wf-count" id="channelCount"></span></div><div class="wf-picker"><div class="wf-actions" style="padding:.45rem .6rem;border-bottom:1px solid var(--border)"><button class="wf-btn wf-btn-small" type="button" id="channelSelectVisible">Sichtbare auswählen</button><button class="wf-btn wf-btn-small" type="button" id="channelClear">Auswahl leeren</button></div><div class="wf-picker-list" id="channelList"></div></div><p class="wf-hint">Höchstens 10 Kanäle. Nutze die Suche bei langen Listen.</p></div>
+        <div><div class="wf-picker-tools"><input id="roleSearch" class="wf-search" type="search" placeholder="Rollen suchen" autocomplete="off"><span class="wf-count" id="roleCount"></span></div><div class="wf-picker"><div class="wf-actions" style="padding:.45rem .6rem;border-bottom:1px solid var(--border)"><button class="wf-btn wf-btn-small" type="button" id="roleSelectVisible">Sichtbare auswählen</button><button class="wf-btn wf-btn-small" type="button" id="roleClear">Auswahl leeren</button></div><div class="wf-picker-list" id="roleList"></div></div><p class="wf-hint">Höchstens 10 Rollen. Mit der Suche findest du Rollen schneller.</p></div>
+      </div>
+    </section>
+
+    <div class="wf-savebar"><span class="wf-message" id="formMessage" role="status" aria-live="polite"></span><button class="wf-btn wf-btn-primary" type="button" onclick="submitSetup(this, saveConfig).catch(error=>{ $('formMessage').textContent=error.message; toast(error.message,'error'); })">Einstellungen speichern</button></div>
+  </main>
+
+  <dialog class="wf-dialog" id="entryDialog" aria-labelledby="entryDialogTitle"><form id="entryForm" class="wf-dialog-inner">
+    <h2 id="entryDialogTitle">Filterwort hinzufügen</h2>
+    <div class="wf-field"><label for="entryPattern">Wort oder Muster</label><input id="entryPattern" maxlength="200" autocomplete="off" required placeholder="z. B. ein unerwünschtes Wort"></div>
+    <div class="wf-dialog-grid" style="margin-top:.85rem">
+      <div class="wf-field"><label for="entryMatchType">Trefferart</label><select id="entryMatchType"><option value="word">Ganzes Wort</option><option value="token">Ganzes Token (auch Zahlen)</option><option value="substring">Teil des Wortes</option><option value="regex">Regulärer Ausdruck</option></select></div>
+      <div class="wf-field"><label for="entryAction">Aktion für dieses Wort</label><select id="entryAction"><option value="">Standardaktion verwenden</option><option value="delete">Nachricht löschen</option><option value="warn">Löschen und verwarnen</option><option value="timeout">Löschen und Timeout</option></select></div>
+    </div>
+    <label class="wf-switch"><input id="entryEnabled" type="checkbox" checked><span><strong>Regel aktiv</strong><small>Deaktivierte Regeln können weiterhin im Test ausgewählt werden.</small></span></label>
+    <label class="wf-switch"><input id="entryFuzzy" type="checkbox" checked><span><strong>Umgehungen erkennen</strong><small>Auch Schreibweisen mit Trennzeichen oder ähnlichen Zeichen berücksichtigen.</small></span></label>
+    <label class="wf-switch"><input id="entryBypassUrls" type="checkbox" checked><span><strong>Treffer in Links ignorieren</strong></span></label>
+    <label class="wf-switch"><input id="entryBypassCode" type="checkbox" checked><span><strong>Treffer in Code ignorieren</strong></span></label>
+    <div class="wf-field"><label for="entryNote">Notiz (optional)</label><input id="entryNote" maxlength="500" placeholder="Warum ist diese Regel nötig?"></div>
+    <div class="wf-dialog-footer"><button class="wf-btn" type="button" id="cancelEntryButton">Abbrechen</button><button class="wf-btn wf-btn-primary" type="submit" id="saveEntryButton">Eintrag speichern</button></div>
+  </form></dialog>
+
 <script>
 const SERVER_ID={{ server_id|tojson }};
+const API=`/api/setup/wordfilter/${encodeURIComponent(SERVER_ID)}`;
 const $=id=>document.getElementById(id);
-function fillOptions(select, rows, label) {
-  select.replaceChildren();
-  for(const row of rows) select.add(new Option(label(row),row.id));
+const state={config:{},channels:[],roles:[],entries:[]};
+const exceptionSelection={channels:new Set(),roles:new Set()};
+let testSelection=new Set();
+let editingEntryId=null;
+
+const MATCH_LABELS={word:'Ganzes Wort',token:'Ganzes Token',substring:'Teil des Wortes',regex:'Regulärer Ausdruck'};
+const ACTION_LABELS={delete:'Nachricht löschen',warn:'Löschen und verwarnen',timeout:'Löschen und Timeout'};
+
+async function requestJson(path,options={}){
+  const response=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+  if(response.redirected&&!response.headers.get('Content-Type')?.includes('application/json'))throw new Error('Deine Sitzung ist abgelaufen. Melde dich erneut im Dashboard an.');
+  if(!response.headers.get('Content-Type')?.includes('application/json'))throw new Error('Der Server hat keine gültige Antwort zurückgegeben. Bitte lade die Seite neu.');
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.error||`Anfrage fehlgeschlagen (HTTP ${response.status}).`);
+  return data;
 }
-function fillMulti(select, rows, raw) {
-  const selected=String(raw||'').split(',').map(id=>id.trim()).filter(Boolean);
-  for(const id of selected) if(!rows.some(row=>String(row.id)===id)) rows.push({id,name:'Bisherige Auswahl ('+id+')'});
-  fillOptions(select,rows,row=>row.name);
-  for(const option of select.options) option.selected=selected.includes(option.value);
+function parseIds(raw){
+  if(Array.isArray(raw))return raw.map(String).filter(Boolean);
+  return String(raw||'').split(',').map(value=>value.trim()).filter(Boolean);
 }
-async function initialize() {
-  const response=await fetchSetup(`/api/setup/wordfilter/${encodeURIComponent(SERVER_ID)}`);
-  const data=await response.json();
-  const channels=(data.channels||[]).filter(channel=>channel.type===0);
-  const roles=data.roles||[];
-  const config=data.config||{};
+function selectedTestOnly(){return document.querySelector('input[name="testScope"]:checked')?.value==='selected';}
+function updateStatus(){
+  const badge=$('statusBadge');
+  badge.classList.toggle('is-on',$('enabled').checked);
+  badge.textContent=$('enabled').checked?($('dry_run').checked?'Trockenlauf aktiv':'Aktiv'):'Deaktiviert';
+}
+function fillLogChannels(){
+  const select=$('log_channel_id');
+  const channels=state.channels.filter(channel=>channel.type===0||channel.type===5);
+  const grouped=new Map();
+  for(const channel of channels){
+    const category=channel.category_name||'Ohne Kategorie';
+    if(!grouped.has(category))grouped.set(category,[]);
+    grouped.get(category).push(channel);
+  }
+  select.replaceChildren(new Option('Log-Kanal auswählen …',''));
+  for(const [category,rows] of grouped){
+    const group=document.createElement('optgroup');group.label=category;
+    for(const channel of rows)group.append(new Option(`# ${channel.name}`,String(channel.id)));
+    select.append(group);
+  }
+  const selected=String(state.config.log_channel_id||'');
+  if(selected&&!channels.some(channel=>String(channel.id)===selected))select.add(new Option(`Nicht verfügbar (${selected})`,selected));
+  select.value=selected;
+}
+function entryPayload(entry){
+  return {pattern:entry.pattern,match_type:entry.match_type,action:entry.action||'',fuzzy:Boolean(entry.fuzzy),bypass_urls:Boolean(entry.bypass_urls),bypass_code:Boolean(entry.bypass_code),note:entry.note||'',enabled:Boolean(entry.enabled)};
+}
+function renderEntries(){
+  const list=$('entryList');list.replaceChildren();
+  const needle=$('entrySearch').value.trim().toLocaleLowerCase('de');
+  const rows=state.entries.filter(entry=>!needle||`${entry.pattern} ${entry.note||''}`.toLocaleLowerCase('de').includes(needle));
+  $('entryCount').textContent=`${state.entries.length} Regeln`;
+  $('entryEmpty').textContent=state.entries.length?'Keine Filterwörter passen zu deiner Suche.':'Noch keine Filterwörter vorhanden. Füge den ersten Eintrag hinzu.';
+  $('entryEmpty').hidden=rows.length>0;
+  for(const entry of rows){
+    const article=document.createElement('article');article.className='wf-rule';article.dataset.id=String(entry.id);
+    const main=document.createElement('div');main.className='wf-rule-main';
+    const title=document.createElement('div');title.className='wf-rule-title';
+    const pattern=document.createElement('span');pattern.textContent=entry.pattern;title.append(pattern);
+    const type=document.createElement('span');type.className='wf-badge';type.textContent=MATCH_LABELS[entry.match_type]||entry.match_type;title.append(type);
+    const status=document.createElement('span');status.className=`wf-badge ${entry.enabled?'wf-badge-on':'wf-badge-off'}`;status.textContent=entry.enabled?'Aktiv':'Deaktiviert';title.append(status);
+    const detail=document.createElement('p');detail.className='wf-rule-note';
+    const action=entry.action?ACTION_LABELS[entry.action]||entry.action:'Standardaktion';
+    detail.textContent=`${action} · ${Number(entry.hit_count||0)} Treffer${entry.note?` · ${entry.note}`:''}`;
+    main.append(title,detail);
+    const buttons=document.createElement('div');buttons.className='wf-actions';
+    for(const [label,actionName,extra] of [["Testen","test","wf-btn-small"],["Bearbeiten","edit","wf-btn-small"],[entry.enabled?'Deaktivieren':'Aktivieren','toggle','wf-btn-small'],["Löschen","delete","wf-btn-small wf-btn-danger"]]){
+      const button=document.createElement('button');button.type='button';button.className=`wf-btn ${extra}`;button.textContent=label;button.dataset.action=actionName;button.dataset.id=String(entry.id);buttons.append(button);
+    }
+    article.append(main,buttons);list.append(article);
+  }
+  renderTestRules();
+}
+function filteredRows(kind){
+  const rows=kind==='channels'?state.channels:state.roles;
+  const query=$(kind==='channels'?'channelSearch':'roleSearch').value.trim().toLocaleLowerCase('de');
+  return rows.filter(row=>!query||`${row.name} ${row.category_name||''}`.toLocaleLowerCase('de').includes(query));
+}
+function renderExceptionPicker(kind){
+  const list=$(kind==='channels'?'channelList':'roleList');
+  const count=$(kind==='channels'?'channelCount':'roleCount');
+  const rows=filteredRows(kind);const selected=exceptionSelection[kind];
+  list.replaceChildren();
+  count.textContent=`${selected.size}/10 ausgewählt · ${rows.length} angezeigt`;
+  let visibleCount=0;
+  for(const row of rows){
+    const id=String(row.id);const label=document.createElement('label');label.className='wf-option';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=id;checkbox.checked=selected.has(id);checkbox.dataset.kind=kind;
+    checkbox.disabled=!checkbox.checked&&selected.size>=10;
+    const copy=document.createElement('span');copy.className='wf-option-copy';
+    const name=document.createElement('span');name.className='wf-option-name';
+    name.textContent=kind==='channels'?`${row.type===5?'📣':row.type>=10?'🧵':'#'} ${row.name}`:row.name;
+    copy.append(name);
+    if(kind==='channels'&&row.category_name&&row.category_name!=='Ohne Kategorie'){
+      const meta=document.createElement('span');meta.className='wf-option-meta';meta.textContent=row.category_name;copy.append(meta);
+    }
+    if(kind==='roles'&&Number(row.color)>0){
+      const dot=document.createElement('span');dot.className='wf-role-dot';dot.style.backgroundColor=`#${Number(row.color).toString(16).padStart(6,'0')}`;label.append(dot);
+    }
+    label.append(checkbox,copy);list.append(label);visibleCount++;
+  }
+  const allRows=kind==='channels'?state.channels:state.roles;
+  const knownIds=new Set(allRows.map(row=>String(row.id)));
+  const query=$(kind==='channels'?'channelSearch':'roleSearch').value.trim().toLocaleLowerCase('de');
+  for(const id of selected){
+    if(knownIds.has(id)||(query&&!id.toLocaleLowerCase('de').includes(query)))continue;
+    const label=document.createElement('label');label.className='wf-option';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=id;checkbox.checked=true;checkbox.dataset.kind=kind;
+    const copy=document.createElement('span');copy.className='wf-option-copy';
+    const name=document.createElement('span');name.className='wf-option-name';name.textContent=`Nicht mehr verfügbar (${id})`;copy.append(name);
+    label.append(checkbox,copy);list.append(label);visibleCount++;
+  }
+  if(!visibleCount){const empty=document.createElement('div');empty.className='wf-empty';empty.textContent='Keine passenden Einträge.';list.append(empty);}
+}
+function renderTestRules(){
+  const list=$('testRuleList');list.replaceChildren();
+  const query=$('testRuleSearch').value.trim().toLocaleLowerCase('de');
+  const rows=state.entries.filter(entry=>!query||entry.pattern.toLocaleLowerCase('de').includes(query));
+  const scopeSelected=selectedTestOnly();
+  $('testRuleCount').textContent=scopeSelected?`${testSelection.size} ausgewählt`:`${state.entries.filter(entry=>entry.enabled).length} aktive Regeln`;
+  for(const entry of rows){
+    const label=document.createElement('label');label.className='wf-option';
+    const checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.value=String(entry.id);checkbox.checked=testSelection.has(String(entry.id));checkbox.disabled=!scopeSelected;
+    const copy=document.createElement('span');copy.className='wf-option-copy';
+    const name=document.createElement('span');name.className='wf-option-name';name.textContent=entry.pattern;copy.append(name);
+    const meta=document.createElement('span');meta.className='wf-option-meta';meta.textContent=`${MATCH_LABELS[entry.match_type]||entry.match_type} · ${entry.enabled?'aktiv':'deaktiviert'}`;copy.append(meta);
+    label.append(checkbox,copy);list.append(label);
+  }
+  if(!rows.length){const empty=document.createElement('div');empty.className='wf-empty';empty.textContent='Keine passenden Regeln.';list.append(empty);}
+}
+function setVisibleExceptions(kind,clear=false){
+  const selected=exceptionSelection[kind];
+  if(clear)selected.clear();
+  else for(const row of filteredRows(kind)){
+    if(selected.size>=10)break;
+    selected.add(String(row.id));
+  }
+  renderExceptionPicker(kind);
+}
+function renderTestResults(data){
+  const results=$('testResults');results.replaceChildren();
+  if(data.sanitized){const note=document.createElement('p');note.className='wf-hint';note.textContent='Discord-Mentions und eigene Emojis wurden vor der Prüfung wie bei echten Nachrichten entfernt.';results.append(note);}
+  if(!data.tested_count){
+    const empty=document.createElement('div');empty.className='wf-result';empty.textContent='Für diesen Test wurden keine Regeln ausgewählt.';results.append(empty);return;
+  }
+  if(!data.matches.length){
+    const ok=document.createElement('div');ok.className='wf-result wf-result-ok';ok.textContent=`Kein Treffer bei ${data.tested_count} geprüften Regeln.`;results.append(ok);return;
+  }
+  const summary=document.createElement('p');summary.className='wf-hint';summary.textContent=`${data.matches.length} Treffer bei ${data.tested_count} geprüften Regeln.`;results.append(summary);
+  for(const match of data.matches){
+    const card=document.createElement('article');card.className='wf-result wf-result-hit';
+    const title=document.createElement('strong');title.textContent=match.pattern;
+    const description=document.createElement('p');description.textContent=`Erkannt als „${match.matched_text}“ · ${match.method} · ${match.confidence}% Sicherheit`;
+    const action=document.createElement('p');action.textContent=`Aktion: ${ACTION_LABELS[match.action]||match.action}`;
+    card.append(title,description,action);results.append(card);
+  }
+}
+async function initialize(){
+  const response=await fetchSetup(API);const data=await response.json();
+  state.config=data.config||{};state.channels=data.channels||[];state.roles=data.roles||[];state.entries=(data.entries||[]).map(entry=>({...entry,id:String(entry.id),enabled:Boolean(entry.enabled)}));
   $('topbarGuild').textContent=data.guild?.name||'';
-  fillOptions($('log_channel_id'),channels,channel=>'#'+channel.name);
-  $('log_channel_id').value=String(config.log_channel_id||'');
-  fillMulti($('exempt_channel_ids'),channels,config.exempt_channel_ids);
-  fillMulti($('exempt_role_ids'),roles,config.exempt_role_ids);
-  for(const key of ['enabled','dry_run','delete_message','notify_user','check_edits']) $(key).checked=Boolean(config[key]);
-  $('default_action').value=config.default_action||'timeout';
-  $('timeout_minutes').value=config.timeout_minutes||30;
+  for(const key of ['enabled','dry_run','delete_message','notify_user','check_edits'])$(key).checked=Boolean(state.config[key]);
+  $('default_action').value=state.config.default_action||'timeout';$('timeout_minutes').value=state.config.timeout_minutes||30;
+  exceptionSelection.channels=new Set(parseIds(state.config.exempt_channel_ids));exceptionSelection.roles=new Set(parseIds(state.config.exempt_role_ids));
+  testSelection=new Set(state.entries.filter(entry=>entry.enabled).map(entry=>String(entry.id)));
+  fillLogChannels();renderEntries();renderExceptionPicker('channels');renderExceptionPicker('roles');updateStatus();
 }
-async function saveConfig() {
-  const response=await fetch(`/api/setup/wordfilter/${SERVER_ID}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+async function saveConfig(){
+  const timeout=Number($('timeout_minutes').value);
+  const data=await requestJson(API,{method:'POST',body:JSON.stringify({
     enabled:$('enabled').checked,dry_run:$('dry_run').checked,delete_message:$('delete_message').checked,
     notify_user:$('notify_user').checked,check_edits:$('check_edits').checked,
-    default_action:$('default_action').value,timeout_minutes:Number($('timeout_minutes').value),
-    log_channel_id:$('log_channel_id').value,
-    exempt_channel_ids:Array.from($('exempt_channel_ids').selectedOptions,option=>option.value),
-    exempt_role_ids:Array.from($('exempt_role_ids').selectedOptions,option=>option.value)
+    default_action:$('default_action').value,timeout_minutes:timeout,log_channel_id:$('log_channel_id').value,
+    exempt_channel_ids:[...exceptionSelection.channels],exempt_role_ids:[...exceptionSelection.roles]
   })});
-  const data=await response.json();
-  if(!response.ok) throw Error(data.error||'Speichern fehlgeschlagen.');
-  $('formMessage').textContent='Einstellungen gespeichert.';
-  toast('Einstellungen gespeichert','ok');
+  state.config={...state.config,enabled:$('enabled').checked,dry_run:$('dry_run').checked};
+  $('formMessage').textContent='Einstellungen gespeichert.';toast('Einstellungen gespeichert','ok');updateStatus();return data;
 }
-function toast(message,type){const node=document.createElement('div');node.className='toast '+type;node.textContent=message;$('toastContainer').append(node);setTimeout(()=>node.remove(),3500);}
+function openEntryDialog(entry=null){
+  editingEntryId=entry?String(entry.id):null;
+  $('entryDialogTitle').textContent=entry?'Filterwort bearbeiten':'Filterwort hinzufügen';
+  $('entryPattern').value=entry?.pattern||'';$('entryMatchType').value=entry?.match_type||'word';$('entryAction').value=entry?.action||'';
+  $('entryEnabled').checked=entry?Boolean(entry.enabled):true;$('entryFuzzy').checked=entry?Boolean(entry.fuzzy):true;
+  $('entryBypassUrls').checked=entry?Boolean(entry.bypass_urls):true;$('entryBypassCode').checked=entry?Boolean(entry.bypass_code):true;$('entryNote').value=entry?.note||'';
+  $('entryDialog').showModal();$('entryPattern').focus();
+}
+async function saveEntry(event){
+  event.preventDefault();
+  const payload={pattern:$('entryPattern').value.trim(),match_type:$('entryMatchType').value,action:$('entryAction').value,
+    enabled:$('entryEnabled').checked,fuzzy:$('entryFuzzy').checked,bypass_urls:$('entryBypassUrls').checked,
+    bypass_code:$('entryBypassCode').checked,note:$('entryNote').value.trim()};
+  const path=editingEntryId?`${API}/entries/${encodeURIComponent(editingEntryId)}`:`${API}/entries`;
+  const data=await requestJson(path,{method:editingEntryId?'PUT':'POST',body:JSON.stringify(payload)});
+  const entry={...data.entry,id:String(data.entry.id),enabled:Boolean(data.entry.enabled)};
+  const index=state.entries.findIndex(row=>String(row.id)===String(entry.id));
+  if(index>=0)state.entries[index]=entry;else state.entries.push(entry);
+  state.entries.sort((a,b)=>a.pattern.localeCompare(b.pattern,'de'));
+  if(entry.enabled)testSelection.add(String(entry.id));
+  $('entryDialog').close();renderEntries();toast(editingEntryId?'Filterwort aktualisiert':'Filterwort hinzugefügt','ok');
+}
+async function updateEntry(entry,changes){
+  const data=await requestJson(`${API}/entries/${encodeURIComponent(entry.id)}`,{method:'PUT',body:JSON.stringify({...entryPayload({...entry,...changes}),...changes})});
+  const updated={...data.entry,id:String(data.entry.id),enabled:Boolean(data.entry.enabled)};
+  const index=state.entries.findIndex(row=>String(row.id)===String(updated.id));if(index>=0)state.entries[index]=updated;
+  renderEntries();return updated;
+}
+async function runTest(){
+  const text=$('testText').value;
+  if(!text.trim()){toast('Gib zuerst einen Beispieltext ein.','error');$('testText').focus();return;}
+  $('testResults').replaceChildren();$('testHint').textContent='Text wird geprüft …';
+  try{
+    const selectedOnly=selectedTestOnly();
+    const data=await requestJson(`${API}/test`,{method:'POST',body:JSON.stringify({text,selected_only:selectedOnly,entry_ids:selectedOnly?[...testSelection]:[]})});
+    renderTestResults(data);$('testHint').textContent='Bis zu 3000 Zeichen.';
+  }catch(error){$('testHint').textContent=error.message;toast(error.message,'error');}
+}
+function toast(message,type){const node=document.createElement('div');node.className=`toast ${type}`;node.textContent=message;$('toastContainer').append(node);setTimeout(()=>node.remove(),3500);}
+
+$('enabled').addEventListener('change',updateStatus);$('dry_run').addEventListener('change',updateStatus);
+$('entrySearch').addEventListener('input',renderEntries);
+$('addEntryButton').addEventListener('click',()=>openEntryDialog());
+$('cancelEntryButton').addEventListener('click',()=>$('entryDialog').close());
+$('entryForm').addEventListener('submit',event=>submitSetup($('saveEntryButton'),()=>saveEntry(event)).catch(error=>toast(error.message,'error')));
+$('entryList').addEventListener('click',async event=>{
+  const button=event.target.closest('button[data-action]');if(!button)return;
+  const entry=state.entries.find(row=>String(row.id)===button.dataset.id);if(!entry)return;
+  try{
+    if(button.dataset.action==='edit'){openEntryDialog(entry);return;}
+    if(button.dataset.action==='test'){
+      document.querySelector('input[name="testScope"][value="selected"]').checked=true;testSelection=new Set([String(entry.id)]);renderTestRules();$('testText').value=entry.pattern;$('testText').focus();$('testTitle').scrollIntoView({behavior:'smooth',block:'start'});return;
+    }
+    if(button.dataset.action==='toggle'){
+      await updateEntry(entry,{enabled:!entry.enabled});toast(entry.enabled?'Regel deaktiviert':'Regel aktiviert','ok');return;
+    }
+    if(button.dataset.action==='delete'){
+      if(!window.confirm(`„${entry.pattern}“ wirklich aus dem Filter entfernen?`))return;
+      await requestJson(`${API}/entries/${encodeURIComponent(entry.id)}`,{method:'DELETE'});state.entries=state.entries.filter(row=>String(row.id)!==String(entry.id));testSelection.delete(String(entry.id));renderEntries();toast('Filterwort gelöscht','ok');
+    }
+  }catch(error){toast(error.message,'error');}
+});
+$('channelSearch').addEventListener('input',()=>renderExceptionPicker('channels'));
+$('roleSearch').addEventListener('input',()=>renderExceptionPicker('roles'));
+for(const kind of ['channels','roles'])$(kind==='channels'?'channelList':'roleList').addEventListener('change',event=>{
+  const checkbox=event.target.closest('input[type="checkbox"]');if(!checkbox)return;
+  const selected=exceptionSelection[kind];
+  if(checkbox.checked&&selected.size>=10){checkbox.checked=false;toast('Du kannst höchstens 10 Ausnahmen auswählen.','error');return;}
+  if(checkbox.checked)selected.add(checkbox.value);else selected.delete(checkbox.value);
+  renderExceptionPicker(kind);
+});
+$('channelSelectVisible').addEventListener('click',()=>setVisibleExceptions('channels'));
+$('roleSelectVisible').addEventListener('click',()=>setVisibleExceptions('roles'));
+$('channelClear').addEventListener('click',()=>setVisibleExceptions('channels',true));
+$('roleClear').addEventListener('click',()=>setVisibleExceptions('roles',true));
+$('testRuleSearch').addEventListener('input',renderTestRules);
+$('testRuleList').addEventListener('change',event=>{
+  const checkbox=event.target.closest('input[type="checkbox"]');if(!checkbox)return;
+  if(checkbox.checked)testSelection.add(checkbox.value);else testSelection.delete(checkbox.value);renderTestRules();
+});
+document.querySelectorAll('input[name="testScope"]').forEach(radio=>radio.addEventListener('change',renderTestRules));
+$('testSelectAll').addEventListener('click',()=>{testSelection=new Set(state.entries.map(entry=>String(entry.id)));renderTestRules();});
+$('testSelectNone').addEventListener('click',()=>{testSelection.clear();renderTestRules();});
+$('runTestButton').addEventListener('click',()=>submitSetup($('runTestButton'),runTest).catch(error=>toast(error.message,'error')));
 startSetup(SERVER_ID,initialize);
 </script></body></html>
