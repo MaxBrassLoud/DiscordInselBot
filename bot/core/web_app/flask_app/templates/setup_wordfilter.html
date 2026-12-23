@@ -48,14 +48,10 @@ function fillMulti(select, rows, raw) {
   for(const option of select.options) option.selected=selected.includes(option.value);
 }
 async function initialize() {
-  const [channelResponse,roleResponse,configResponse]=await Promise.all([
-    fetchSetup(\`/api/setup/guild/\${SERVER_ID}/channels\`),
-    fetchSetup(\`/api/setup/guild/\${SERVER_ID}/roles\`),
-    fetchSetup(\`/api/setup/wordfilter/\${SERVER_ID}\`)
-  ]);
-  const [channelData,roleData,data]=await Promise.all([channelResponse.json(),roleResponse.json(),configResponse.json()]);
-  const channels=(channelData.channels||[]).filter(channel=>channel.type===0);
-  const roles=roleData.roles||[];
+  const response=await fetchSetup(\`/api/setup/wordfilter/\${encodeURIComponent(SERVER_ID)}\`);
+  const data=await response.json();
+  const channels=(data.channels||[]).filter(channel=>channel.type===0);
+  const roles=data.roles||[];
   const config=data.config||{};
   $('topbarGuild').textContent=data.guild?.name||'';
   fillOptions($('log_channel_id'),channels,channel=>'#'+channel.name);

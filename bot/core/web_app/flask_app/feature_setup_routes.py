@@ -293,8 +293,26 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             config = dict(DEFAULT_CONFIG)
             if result.data:
                 config.update({key: value for key, value in result.data[0].items() if key in config})
+            channels_data = _bot_get(f"/guilds/{server_id}/channels")
+            roles_data = _bot_get(f"/guilds/{server_id}/roles")
+            if not isinstance(channels_data, list) or not isinstance(roles_data, list):
+                return jsonify({"error": "Discord-Kanäle oder Rollen konnten nicht geladen werden."}), 502
+            channels = [
+                {"id": channel["id"], "name": channel["name"], "type": channel["type"]}
+                for channel in channels_data if channel.get("type") in (0, 2, 4, 5)
+            ]
+            roles = [
+                {"id": role["id"], "name": role["name"], "color": role.get("color", 0), "position": role.get("position", 0)}
+                for role in sorted(roles_data, key=lambda row: -row.get("position", 0))
+                if role.get("name") != "@everyone"
+            ]
             guild = _cached_guild(server_id)
-            return jsonify({"config": config, "guild": {"name": guild.get("name", server_id) if guild else server_id}})
+            return jsonify({
+                "config": config,
+                "channels": channels,
+                "roles": roles,
+                "guild": {"name": guild.get("name", server_id) if guild else server_id},
+            })
         except Exception as error:
             return jsonify({"error": str(error)}), 500
 

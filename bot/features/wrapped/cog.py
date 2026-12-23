@@ -459,16 +459,23 @@ class WrappedCog(commands.Cog):
         for channel in guild.voice_channels:
             for member in channel.members:
                 key = (str(guild.id), str(member.id))
+                voice_state = member.voice
                 if (
-                    member.bot or key in self._voice_sessions or not member.voice
-                    or not self._member_voice_is_trackable(member, member.voice)
-                    or not await self._user_tracking_enabled(*key)
+                    member.bot or key in self._voice_sessions or not voice_state
+                    or not self._member_voice_is_trackable(member, voice_state)
                 ):
+                    continue
+                if not await self._user_tracking_enabled(*key):
+                    continue
+                # The member may leave or move while the preference lookup is
+                # awaiting the database. Re-read state before creating a session.
+                voice_state = member.voice
+                if not voice_state or not self._member_voice_is_trackable(member, voice_state):
                     continue
                 self._voice_sessions[key] = VoiceSession(
                     checkpoint=datetime.now(timezone.utc),
-                    streaming=bool(member.voice.self_stream),
-                    video=bool(member.voice.self_video),
+                    streaming=bool(voice_state.self_stream),
+                    video=bool(voice_state.self_video),
                 )
                 started += 1
         return started

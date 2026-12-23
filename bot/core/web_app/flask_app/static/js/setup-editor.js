@@ -1,9 +1,16 @@
 async function fetchSetup(url) {
   let response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    response = await fetch(url);
-  } catch {
+    response = await fetch(url, { signal: controller.signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') {
+      throw new Error('Das Laden hat zu lange gedauert. Prüfe die Verbindung und lade erneut.');
+    }
     throw new Error('Prüfe deine Verbindung und lade die Seite erneut.');
+  } finally {
+    clearTimeout(timeout);
   }
   if (response.redirected && !response.headers.get('Content-Type')?.includes('application/json')) {
     throw new Error('Melde dich erneut im Dashboard an.');
