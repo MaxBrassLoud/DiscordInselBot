@@ -25,6 +25,11 @@
       <a class="app-nav-link active" aria-current="page" href="{{ url_for('dashboard_wrapped', server_id=server_id) }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V12m5 8V7m5 13V3m5 17v-9"/></svg>Wrapped</a>
       <a class="app-nav-link" href="{{ url_for('setup_overview') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg>Konfiguration</a>
       <a class="app-nav-link" href="{{ url_for('user_profile_page') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nutzer</a>
+      {% if is_mbl %}
+      <p class="app-nav-label">Werkzeuge</p>
+      <a class="app-nav-link" href="{{ url_for('dashboard_features') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 3.8 7.5 12 12l8.2-4.5L12 3Z"/><path d="M3.8 12.5 12 17l8.2-4.5M3.8 17.5 12 22l8.2-4.5"/></svg>Features</a>
+      <a class="app-nav-link" href="{{ url_for('voting_manager') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg>Abstimmungen</a>
+      {% endif %}
     </nav>
     <div class="app-sidebar-footer">
       <img class="app-user-avatar" src="{{ user.avatar }}" alt="">

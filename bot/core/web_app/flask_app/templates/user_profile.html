@@ -135,14 +135,15 @@
     <div class="online-badge"><span class="dot"></span></div>
   </div>
   <nav class="sidebar-nav">
-    <span class="nav-section-lbl">Navigation</span>
+    <span class="nav-section-lbl">Arbeitsbereich</span>
     <a href="/dashboard" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Übersicht</a>
     <a href="/dashboard/tickets" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg></span> Tickets</a>
     <a href="/dashboard/applications" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5h6M9 3h6v4H9zM8 12h8m-8 4h5"/></svg></span> Bewerbungen</a>
     {% if moderation_access %}<a href="/dashboard/moderation" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg></span> Moderationslogs</a>{% endif %}
     {% if moderation_access %}<a href="/dashboard/wrapped" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V12m5 8V7m5 13V3m5 17v-9"/></svg></span> Wrapped</a>{% endif %}
+    <span class="nav-section-lbl">Verwaltung</span>
     <a href="/dashboard/user" class="nav-item active"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span> Nutzer</a>
-    <a href="/dashboard/setup" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg></span> System Setup</a>
+    <a href="/dashboard/setup" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2"/></svg></span> Konfiguration</a>
     {% if is_mbl %}
     <span class="nav-section-lbl">Werkzeuge</span>
     <a href="{{ url_for('dashboard_features') }}" class="nav-item"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 3.8 7.5 12 12l8.2-4.5L12 3Z"/><path d="M3.8 12.5 12 17l8.2-4.5M3.8 17.5 12 22l8.2-4.5"/></svg></span> Features</a>

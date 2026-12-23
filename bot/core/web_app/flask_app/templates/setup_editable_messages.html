@@ -19,23 +19,11 @@
     @media(max-width:680px) { .message-editor .editor-grid { grid-template-columns:1fr; gap:0; } }
   </style>
 </head>
-<body class="app-body">
-<div class="app-shell">
-  <aside class="app-sidebar" id="appSidebar" aria-label="Hauptnavigation">
-    <a class="app-brand" href="{{ url_for('index') }}"><img src="{{ url_for('static', filename='assets/logo.jpg') }}" alt=""><span>Insel <b>Bot</b></span></a>
-    <nav class="app-nav">
-      <p class="app-nav-label">Arbeitsbereich</p>
-      <a class="app-nav-link" href="{{ url_for('dashboard') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Übersicht</a>
-      <a class="app-nav-link" href="{{ url_for('tickets') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg>Tickets</a>
-      <a class="app-nav-link" href="{{ url_for('applications') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5h6M9 3h6v4H9zM8 12h8m-8 4h5"/></svg>Bewerbungen</a>
-      <p class="app-nav-label">Verwaltung</p>
-      <a class="app-nav-link active" aria-current="page" href="{{ url_for('setup_overview') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 15a2 2 0 0 0 1-2 2 2 0 0 0-1-2l-1-2 1-2-2-2-2 1-2-1-1-2h-3L8 5 6 6 4 5 2 7l1 2-1 2v3l2 1-1 2 2 2 2-1 2 1 1 2h3l1-2 2-1 2 1 2-2-1-2Z"/></svg>Konfiguration</a>
-      <a class="app-nav-link" href="{{ url_for('user_profile_page') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Nutzer</a>
-    </nav>
-    <div class="app-sidebar-footer"><img class="app-user-avatar" src="{{ user.avatar }}" alt=""><span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span><a href="{{ url_for('logout') }}" class="icon-action" aria-label="Abmelden"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3M13 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg></a></div>
-  </aside>
+<body class="app-body shared-sidebar-page">
+<div class="app-shell shared-app-shell">
+  {% include '_dashboard_sidebar.html' %}
   <main class="app-main">
-    <header class="app-topbar"><button class="icon-action mobile-menu" type="button" data-sidebar-toggle aria-label="Navigation öffnen" aria-expanded="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><nav class="breadcrumbs"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><a href="{{ url_for('setup_overview') }}">Konfiguration</a><span>/</span><strong>Bearbeitbare Nachrichten</strong></nav><button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg><span data-theme-label>Dunkel</span></button></header>
+    <header class="app-topbar"><nav class="breadcrumbs"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><a href="{{ url_for('setup_overview') }}">Konfiguration</a><span>/</span><strong>Bearbeitbare Nachrichten</strong></nav><button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg><span data-theme-label>Dunkel</span></button></header>
     <div class="app-content message-editor">
       <header class="page-heading"><div><p class="eyebrow">Konfiguration</p><h1>Bearbeitbare <span>Nachrichten.</span></h1><p>Erstelle ein Embed direkt im Zielkanal. Gespeicherte Nachrichten lassen sich hier und mit `/nachricht bearbeiten` ändern.</p></div></header>
       <section class="overview-card">
@@ -53,7 +41,7 @@
     </div>
   </main>
 </div>
-<div class="app-scrim" data-sidebar-scrim></div>
+
 <script>
 const $ = id => document.getElementById(id);
 let loadedGuild = '';

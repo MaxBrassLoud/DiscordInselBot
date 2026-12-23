@@ -1690,6 +1690,12 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
 .app-sidebar-footer strong, .app-sidebar-footer small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-sidebar-footer strong { font-size: .78rem; }
 .app-sidebar-footer small { color: var(--muted-text); font-size: .67rem; }
+.shared-sidebar { position: fixed; left: 0; top: 0; width: 264px; height: 100dvh; z-index: 100; }
+.shared-sidebar-page { min-height: 100vh; padding-left: 264px; }
+.shared-app-shell { display: block; min-height: 100vh; }
+.shared-app-shell .app-main { margin-left: 0; }
+.shared-menu { display: none; }
+.shared-scrim { display: none; }
 .icon-action { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; color: var(--text2); background: transparent; border: 1px solid transparent; border-radius: 10px; cursor: pointer; }
 .icon-action:hover { color: var(--primary); background: var(--green-g3); border-color: rgb(0 140 69 / .18); }
 .app-main { min-width: 0; }
@@ -1960,6 +1966,16 @@ button:disabled, [aria-disabled="true"] { cursor: not-allowed; opacity: .58; }
   .dash-body .mod-timeline-top { align-items: flex-start; flex-direction: column; }
   .dash-body .mod-note-form .button { width: 100%; }
   .nav-theme { width: 100%; justify-content: center; margin: 4px 0 0; }
+}
+
+@media (max-width: 980px) {
+  .shared-sidebar-page { padding-left: 0; }
+  .shared-sidebar { width: min(84vw, 310px); transform: translateX(-105%); transition: transform var(--mid); box-shadow: var(--shadow-xl); }
+  .shared-nav-open .shared-sidebar { transform: translateX(0); }
+  .shared-menu { display: inline-grid; position: fixed; top: 8px; left: 8px; z-index: 130; background: var(--surface); border-color: var(--border); }
+  .shared-scrim { display: block; position: fixed; inset: 0; z-index: 90; background: rgb(13 24 19 / .42); opacity: 0; pointer-events: none; transition: opacity var(--mid); }
+  .shared-nav-open .shared-scrim { opacity: 1; pointer-events: auto; }
+  .shared-sidebar-page .detail-topbar { padding-left: 56px; }
 }
 
 @media (max-width: 430px) {
