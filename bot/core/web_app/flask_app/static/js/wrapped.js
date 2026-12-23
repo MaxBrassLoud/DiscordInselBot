@@ -6,13 +6,6 @@
   const message = document.getElementById('wrappedMessage');
   const metrics = document.getElementById('wrappedMetrics');
   const chart = document.getElementById('wrappedChart');
-  const menu = document.querySelector('[data-wrapped-menu]');
-  function setMenu(open) {
-    document.body.classList.toggle('sidebar-open', open);
-    menu.setAttribute('aria-expanded', String(open));
-  }
-  menu.addEventListener('click', () => setMenu(!document.body.classList.contains('sidebar-open')));
-  document.querySelector('[data-wrapped-scrim]').addEventListener('click', () => setMenu(false));
   const format = value => new Intl.NumberFormat('de-DE', {maximumFractionDigits: 0}).format(Number(value) || 0);
   const duration = seconds => `${format(Math.floor((Number(seconds) || 0) / 3600))} Std.`;
   let loaded = null;

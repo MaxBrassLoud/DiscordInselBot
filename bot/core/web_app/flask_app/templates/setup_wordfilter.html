@@ -61,7 +61,7 @@
     .wf-dialog-grid{display:grid;grid-template-columns:1fr 1fr;gap:.85rem}.wf-dialog-footer{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1.1rem}
     @media(max-width:700px){.setup-body{width:calc(100% - 1.2rem)}.wf-grid,.wf-switches,.wf-test-layout,.wf-dialog-grid{grid-template-columns:minmax(0,1fr)}.wf-heading{flex-direction:column}.wf-rule{grid-template-columns:minmax(0,1fr)}.wf-rule .wf-actions{justify-content:flex-start}.wf-picker-tools{grid-template-columns:minmax(0,1fr)}.wf-count{padding-left:.2rem}.wf-savebar{bottom:.25rem}}
   </style>
-</head><body class="detail-body setup-editor shared-sidebar-page">
+</head><body class="detail-body setup-editor ticket-shell">
 {% include '_dashboard_sidebar.html' %}
   <header class="detail-topbar"><a class="back-link" href="{{ url_for('setup_overview', server_id=server_id) }}">‹ Zur Übersicht</a><span class="topbar-sep">/</span><strong>Wortfilter</strong><span id="topbarGuild" style="margin-left:auto"></span></header>
   <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>

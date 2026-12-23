@@ -18,7 +18,7 @@
     .list-meta{display:block;color:var(--text3);font-size:.8rem;margin-top:3px}.delete-button{flex:0 0 auto;padding:7px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:transparent;color:var(--text);cursor:pointer}.empty{color:var(--text3);padding:10px 0}
     @media(max-width:640px){.setup-body{padding:14px}.panel-card{padding:18px}.form-row{grid-template-columns:1fr}}
   </style>
-</head><body class="detail-body setup-editor shared-sidebar-page">
+</head><body class="detail-body setup-editor ticket-shell">
 {% include '_dashboard_sidebar.html' %}
   <header class="detail-topbar"><a class="back-link" href="{{ url_for('setup_overview', server_id=server_id) }}">‹ Zur Übersicht</a><span class="topbar-sep">/</span><strong>Linkschutz</strong><span id="topbarGuild" style="margin-left:auto"></span></header>
   <div class="toast-container" id="toastContainer" role="status"></div>

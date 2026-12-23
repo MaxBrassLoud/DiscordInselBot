@@ -8,80 +8,13 @@
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
-<body class="app-body">
+<body class="app-body ticket-shell">
   <div class="app-shell">
-    <aside class="app-sidebar" id="appSidebar" aria-label="Hauptnavigation">
-      <a class="app-brand" href="{{ url_for('index') }}" aria-label="Insel Bot Startseite">
-        <img src="{{ url_for('static', filename='assets/logo.jpg') }}" alt="" onerror="this.style.display='none'">
-        <span>Insel <b>Bot</b></span>
-      </a>
-
-      <div class="sidebar-server-picker">
-        <label for="sidebarServer">Aktiver Server</label>
-        <select id="sidebarServer" aria-label="Aktiven Discord-Server auswählen">
-          <option value="">Server werden geladen …</option>
-        </select>
-      </div>
-
-      <nav class="app-nav">
-        <p class="app-nav-label">Arbeitsbereich</p>
-        <a class="app-nav-link active" href="{{ url_for('dashboard', server_id=server_id) if server_id else url_for('dashboard') }}" aria-current="page">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          Übersicht
-        </a>
-        <a class="app-nav-link" href="{{ url_for('tickets', server_id=server_id) if server_id else url_for('tickets') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/><path d="M13 6v2m0 8v2"/></svg>
-          Tickets
-        </a>
-        <a class="app-nav-link" href="{{ url_for('applications', server_id=server_id) if server_id else url_for('applications') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5h6M9 3h6v4H9z"/><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M8 12h8m-8 4h5"/></svg>
-          Bewerbungen
-        </a>
-        {% if moderation_access %}
-        <a class="app-nav-link" href="{{ url_for('moderation', server_id=server_id) if server_id else url_for('moderation') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5c0 4.7 3.2 8.8 7.5 10 4.3-1.2 7.5-5.3 7.5-10V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
-          Moderation
-        </a>
-        {% endif %}
-
-        <p class="app-nav-label">Verwaltung</p>
-        {% if moderation_access %}
-        <a class="app-nav-link" href="{{ url_for('dashboard_wrapped', server_id=server_id) if server_id else url_for('dashboard_wrapped') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V12m5 8V7m5 13V3m5 17v-9"/></svg>
-          Wrapped
-        </a>
-        {% endif %}
-        <a class="app-nav-link" href="{{ url_for('setup_overview') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2 2-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1 1.55V20h-2.8v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.88.34l-.06.06-2-2 .06-.06A1.7 1.7 0 0 0 7.52 15a1.7 1.7 0 0 0-1.55-1H5.9v-2.8H6a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.88l-.06-.06 2-2 .06.06a1.7 1.7 0 0 0 1.88.34 1.7 1.7 0 0 0 1-1.55V4.9h2.8V5a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06 2 2-.06.06a1.7 1.7 0 0 0-.34 1.88 1.7 1.7 0 0 0 1.55 1h.09V14h-.09a1.7 1.7 0 0 0-1.55 1Z"/></svg>
-          Konfiguration
-        </a>
-        <a class="app-nav-link" href="{{ url_for('user_profile_page') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
-          Nutzer
-        </a>
-        {% if is_mbl %}
-        <p class="app-nav-label">Werkzeuge</p>
-        <a class="app-nav-link" href="{{ url_for('dashboard_features') }}">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 3.8 7.5 12 12l8.2-4.5L12 3Z"/><path d="M3.8 12.5 12 17l8.2-4.5M3.8 17.5 12 22l8.2-4.5"/></svg>
-          Features
-        </a>
-        {% endif %}
-      </nav>
-
-      <div class="app-sidebar-footer">
-        <img class="app-user-avatar" src="{{ user.avatar }}" alt="" onerror="this.onerror=null;this.src='{{ url_for('static', filename='assets/server-placeholder.svg') }}'">
-        <span><strong>{{ user.display_name or user.username }}</strong><small>@{{ user.username }}</small></span>
-        <a href="{{ url_for('logout') }}" class="icon-action" title="Abmelden" aria-label="Abmelden">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M13 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5"/></svg>
-        </a>
-      </div>
-    </aside>
+    {% include '_dashboard_sidebar.html' %}
 
     <main class="app-main">
       <header class="app-topbar">
-        <button class="icon-action mobile-menu" type="button" data-sidebar-toggle aria-label="Navigation öffnen" aria-expanded="false">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
-        </button>
+
         <nav class="breadcrumbs" aria-label="Brotkrümelnavigation"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><strong>Übersicht</strong></nav>
         <div class="topbar-actions">
           <button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg><span data-theme-label>Dunkel</span></button>
@@ -138,7 +71,7 @@
       </div>
     </main>
   </div>
-  <div class="app-scrim" data-sidebar-scrim></div>
+
   <nav class="mobile-bottom-nav" aria-label="Mobile Hauptnavigation">
     <a class="active" href="{{ url_for('dashboard', server_id=server_id) if server_id else url_for('dashboard') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Übersicht</span></a>
     <a href="{{ url_for('tickets', server_id=server_id) if server_id else url_for('tickets') }}"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V8Z"/></svg><span>Tickets</span></a>
@@ -167,23 +100,6 @@
     document.getElementById('openSetup').href = serverId ? `/dashboard/setup?server_id=${encodeURIComponent(serverId)}` : '/dashboard/setup';
   }
 
-  async function loadServers() {
-    const select = document.getElementById('sidebarServer');
-    try {
-      const response = await fetch('/api/guild');
-      const data = await response.json();
-      const servers = data.servers || [];
-      if (!response.ok || !servers.length) {
-        select.innerHTML = '<option value="">Kein zugänglicher Server</option>';
-        return;
-      }
-      select.innerHTML = servers.map(server => `<option value="${esc(server.server_id)}">${esc(server.guild_name)}</option>`).join('');
-      select.value = servers.some(server => server.server_id === CURRENT_SERVER_ID) ? CURRENT_SERVER_ID : servers[0].server_id;
-      select.addEventListener('change', () => { window.location.assign(withServer('/dashboard', select.value)); });
-    } catch (_) {
-      select.innerHTML = '<option value="">Server konnten nicht geladen werden</option>';
-    }
-  }
 
   function renderActivity(items, serverId) {
     const target = document.getElementById('activityList');
@@ -269,17 +185,6 @@
     }
   }
 
-  function closeSidebar() {
-    document.body.classList.remove('sidebar-open');
-    document.querySelector('[data-sidebar-toggle]').setAttribute('aria-expanded', 'false');
-  }
-  document.querySelector('[data-sidebar-toggle]').addEventListener('click', () => {
-    const open = document.body.classList.toggle('sidebar-open');
-    document.querySelector('[data-sidebar-toggle]').setAttribute('aria-expanded', String(open));
-  });
-  document.querySelector('[data-sidebar-scrim]').addEventListener('click', closeSidebar);
-
-  loadServers();
   loadOverview();
   loadSystemHealth();
 </script>

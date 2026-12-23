@@ -1231,6 +1231,20 @@ def has_moderation_access(user: dict) -> bool:
     return any(can_see_moderation(user, sid) for sid in _load_all_server_ids())
 
 
+@app.context_processor
+def dashboard_sidebar_context():
+    """Use the same navigation permissions on every authenticated page."""
+    user = session.get("user")
+    if not user:
+        return {}
+    owner = _is_mbl(user)
+    return {
+        "nav_user": user,
+        "nav_is_mbl": owner,
+        "nav_moderation_access": owner or has_moderation_access(user),
+    }
+
+
 def _dashboard_access_rank(user: dict, server_id: str) -> int:
     """Mirror Discord-role access into the compact RLS access directory."""
     if _is_mbl(user):
