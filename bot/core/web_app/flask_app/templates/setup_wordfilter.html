@@ -5,7 +5,7 @@
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/setup.css') }}">
-  <script src="{{ url_for('static', filename='js/setup-editor.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/setup-editor.js', v='wordfilter-20261223-2') }}"></script>
   <style>
     .setup-body{max-width:760px;margin:auto;padding:24px}.panel-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--r-lg);padding:24px}
     .field{margin:18px 0}.field label{display:block;color:var(--text2);font-weight:600;margin-bottom:6px}
@@ -48,7 +48,7 @@ function fillMulti(select, rows, raw) {
   for(const option of select.options) option.selected=selected.includes(option.value);
 }
 async function initialize() {
-  const response=await fetchSetup(\`/api/setup/wordfilter/\${encodeURIComponent(SERVER_ID)}\`);
+  const response=await fetchSetup(`/api/setup/wordfilter/${encodeURIComponent(SERVER_ID)}`);
   const data=await response.json();
   const channels=(data.channels||[]).filter(channel=>channel.type===0);
   const roles=data.roles||[];
@@ -63,7 +63,7 @@ async function initialize() {
   $('timeout_minutes').value=config.timeout_minutes||30;
 }
 async function saveConfig() {
-  const response=await fetch(\`/api/setup/wordfilter/\${SERVER_ID}\`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+  const response=await fetch(`/api/setup/wordfilter/${SERVER_ID}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
     enabled:$('enabled').checked,dry_run:$('dry_run').checked,delete_message:$('delete_message').checked,
     notify_user:$('notify_user').checked,check_edits:$('check_edits').checked,
     default_action:$('default_action').value,timeout_minutes:Number($('timeout_minutes').value),
