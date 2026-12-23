@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+import httpx
+
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 
@@ -30,7 +32,10 @@ def _is_temporary_resource_error(exc: BaseException) -> bool:
     current: BaseException | None = exc
     while current is not None and id(current) not in seen:
         seen.add(id(current))
-        if isinstance(current, OSError) and current.errno in {errno.EAGAIN, errno.EWOULDBLOCK}:
+        if isinstance(current, OSError) and current.errno in {
+            errno.EAGAIN, errno.EWOULDBLOCK, errno.EPIPE, errno.ECONNRESET,
+            errno.ETIMEDOUT,
+        }:
             return True
         current = current.__cause__ or current.__context__
     return False
@@ -289,7 +294,7 @@ class StreamAccountManager:
                 ).execute()
                 return True
             except Exception as exc:
-                if _is_temporary_resource_error(exc) and attempt < UPDATE_ATTEMPTS - 1:
+                if (isinstance(exc, httpx.TransportError) or _is_temporary_resource_error(exc)) and attempt < UPDATE_ATTEMPTS - 1:
                     # This synchronous method runs in a worker thread. Spread retries
                     # across concurrent checks to avoid another burst of requests.
                     time.sleep(random.uniform(0.1, 0.3) * (2 ** attempt))

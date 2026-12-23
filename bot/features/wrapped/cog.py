@@ -804,7 +804,7 @@ class WrappedCog(commands.Cog):
                 for table in tables:
                     sb.table(table).delete().eq("server_id", server_id).lt("activity_date", cutoff).execute()
                 return
-            except httpx.TransportError:
+            except (httpx.TransportError, OSError):
                 if attempt == 2:
                     raise
                 time.sleep(2 ** attempt)
