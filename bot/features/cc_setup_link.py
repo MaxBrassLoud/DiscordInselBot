@@ -6,14 +6,16 @@ import os
 
 import discord
 
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 
 async def send_setup_link(interaction: discord.Interaction, *, path: str, title: str) -> None:
     if not interaction.guild_id:
         await interaction.response.send_message("❌ Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True)
         return
-    if not has_admin_rights(interaction):
+    permission = {"cc-insel": "discord.cc_insel.setup",
+                  "cc-announcements": "discord.cc_ankuendigungen.setup"}.get(path)
+    if not permission or not has_command_rights(interaction, permission):
         await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
         return
 

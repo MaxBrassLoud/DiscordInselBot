@@ -319,10 +319,9 @@ class TicketChannelView(discord.ui.View):
         self.add_item(add_btn)
 
     def _is_staff(self, member: discord.Member) -> bool:
-        from bot.utils.permissions import has_admin_rights
-        if has_admin_rights(member):
-            return True
-        return any(str(r.id) in self.module.get("staff_role_ids", []) for r in member.roles)
+        from bot.utils.permissions import member_has_permission
+        default = any(str(r.id) in self.module.get("staff_role_ids", []) for r in member.roles)
+        return member_has_permission(member, "discord.ticket.manage", default=default)
 
     def _get_ticket(self) -> dict:
         t = load_ticket(self.server_id, self.ticket_id)

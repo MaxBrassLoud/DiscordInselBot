@@ -170,6 +170,23 @@
   margin: 12px 0 18px;
   max-width: 780px;
 }
+.permission-tools, .group-tools { display: flex; flex-wrap: wrap; gap: 7px; }
+.permission-tools button, .group-tools button {
+  padding: 7px 11px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text2);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.permission-tools button:hover, .group-tools button:hover { border-color: var(--role-accent); }
+.permission-tools button[aria-pressed="true"] { color: var(--role-accent); border-color: var(--role-accent); background: var(--role-selected); }
+.permission-tools button:disabled, .group-tools button:disabled { opacity: .5; cursor: default; }
+.group-tools { padding: 10px 0; border-top: 1px solid var(--border); }
+.group-count { margin-left: 9px; color: var(--muted-text); font-size: .7rem; }
 #permissionGroups { max-width: 900px; }
 .permission-group { margin: 22px 0 0; }
 .permission-group summary {
@@ -194,6 +211,19 @@
 .permission-copy { display: grid; gap: 3px; min-width: 0; }
 .permission-copy strong { font-size: .96rem; font-weight: 700; color: var(--text); }
 .permission-copy small { color: var(--muted-text); font-size: .83rem; line-height: 1.5; overflow-wrap: anywhere; }
+.permission-choice {
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text2);
+  font: inherit;
+  font-size: .85rem;
+  cursor: pointer;
+}
+.permission-choice:has(option[value="allow"]:checked) { border-color: var(--role-accent); color: var(--role-accent); }
+.permission-choice:has(option[value="deny"]:checked) { border-color: var(--error); color: var(--error); }
 .permission-row input[type="checkbox"] {
   appearance: none;
   -webkit-appearance: none;
@@ -258,6 +288,7 @@
   .role-content { padding-top: 12px; }
   .role-footer { flex-wrap: wrap; }
   .permission-row { padding: 13px 0; }
+  .permission-choice { max-width: 115px; padding: 7px 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .role-editor *, .role-editor *::after { transition: none !important; }

@@ -221,6 +221,11 @@ class StreamAlertsCog(commands.Cog):
             return
         bot_member = guild.me
         for role in (streamer_role, live_role):
+            from bot.utils.role_assignment import can_configure_role
+            if role and not can_configure_role(interaction.user, role):
+                await interaction.response.send_message(
+                    "Diese Rolle darfst du nicht automatisch vergeben lassen.", ephemeral=True)
+                return
             if role and bot_member and role >= bot_member.top_role:
                 await interaction.response.send_message(
                     f"{role.mention} steht mindestens so hoch wie die Bot-Rolle. "

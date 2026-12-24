@@ -6,7 +6,7 @@ from discord.ext import commands
 
 from bot.core.guild_time import get_timezone
 from bot.core.settings import get_settings, upsert_settings
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 
 TIMEZONE_CHOICES = [
@@ -35,7 +35,7 @@ class TimeCog(commands.Cog):
             return
         current = await get_settings(str(interaction.guild_id))
         if zeitzone is not None:
-            if not has_admin_rights(interaction):
+            if not has_command_rights(interaction, "discord.time.set"):
                 await interaction.response.send_message("❌ Nur Admins können die Server-Zeitzone ändern.", ephemeral=True)
                 return
             # Ältere Datenbankschemata verlangen diese drei ursprünglichen

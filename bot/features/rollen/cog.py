@@ -3,7 +3,7 @@ from discord.ext import commands
 from discord import app_commands
 
 from bot.core.supabase_client import get_supabase
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 
 logger = get_logger("rollen")
@@ -273,6 +273,11 @@ class RolePickerView(discord.ui.View):
     async def role_selected(self, interaction: discord.Interaction):
         role_id  = interaction.data["values"][0]
         role_obj = interaction.guild.get_role(int(role_id))
+        from bot.utils.role_assignment import can_configure_role
+        if not can_configure_role(interaction.user, role_obj):
+            await interaction.response.send_message(
+                "Diese Rolle darfst du nicht zur Selbstvergabe freigeben.", ephemeral=True)
+            return
         role_name = role_obj.name if role_obj else "?"
 
         for mod in self.editor.modules:
@@ -426,6 +431,12 @@ class RoleEditorView(discord.ui.View):
 
     # ── Speichern ──
     async def _save(self, interaction: discord.Interaction):
+        from bot.utils.role_assignment import can_configure_role
+        if any(not can_configure_role(interaction.user, self.guild.get_role(int(mod["role_id"])))
+               for mod in self.modules):
+            await interaction.response.send_message(
+                "Mindestens eine Rolle darfst du nicht zur Selbstvergabe freigeben.", ephemeral=True)
+            return
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=False)
 
@@ -640,7 +651,7 @@ class RollenCog(commands.Cog):
 
     @rollen.command(name="setup", description="Erstellt die Rollenvergabe (nur wenn noch keine existiert)")
     async def setup_rollen(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -664,7 +675,7 @@ class RollenCog(commands.Cog):
 
     @rollen.command(name="bearbeiten", description="Öffnet den Editor für die Rollenvergabe-Nachricht")
     async def rollen_bearbeiten(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

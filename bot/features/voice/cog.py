@@ -230,16 +230,17 @@ def _remove_ban(vc_id: int, vc_row: dict, user_id: str):
 
 def _can_manage(member: discord.Member, vc_row: dict, cfg: dict) -> bool:
     """Besitzer ODER berechtigte Panel-Rolle ODER Server-Admin."""
-    if member.guild_permissions.administrator:
-        return True
-    if str(member.id) == vc_row.get("owner_id"):
-        return True
+    from bot.utils.permissions import member_has_permission
     allowed = set(_parse_role_ids(cfg.get("allowed_role_ids", "")))
-    return bool(allowed & {str(r.id) for r in member.roles})
+    default = (member.guild_permissions.administrator or str(member.id) == vc_row.get("owner_id")
+               or bool(allowed & {str(r.id) for r in member.roles}))
+    return member_has_permission(member, "discord.voice.panel.manage", default=default)
 
 
 def _can_transfer_host(member, vc_row):
-    return member.guild_permissions.administrator or str(member.id) == vc_row["owner_id"]
+    from bot.utils.permissions import member_has_permission
+    default = member.guild_permissions.administrator or str(member.id) == vc_row["owner_id"]
+    return member_has_permission(member, "discord.voice.panel.transfer", default=default)
 
 
 def _is_team_member(member: discord.Member, cfg: dict) -> bool:

@@ -13,8 +13,10 @@ from bot.core.setup_catalog import SETUP_GROUPS
 
 log = logging.getLogger(__name__)
 
-# These editors can change who receives access or which roles the bot assigns.
-ADMIN_ONLY_SETUP = frozenset({"webdashboard", "rollen", "applications", "tickets", "role-permissions"})
+# Only actual Discord administrators and MBL may change this permission system.
+ADMIN_ONLY_SETUP = frozenset({"role-permissions"})
+ALL_BOT_PERMISSIONS = "bot.all"
+DENY_PREFIX = "deny:"
 SETUP_FEATURES = {
     feature.key: feature.name
     for group in SETUP_GROUPS.values() for feature in group if feature.web
@@ -23,6 +25,26 @@ SETUP_FEATURES["editable-messages"] = "Bearbeitbare Nachrichten"
 
 # Explicitly listed commands only. Unknown commands never inherit permissions.
 DISCORD_COMMANDS = {
+    "bewerbung": {"setup": "Bewerbungssystem einrichten", "bearbeiten": "Bewerbungssystem bearbeiten",
+                  "review": "Bewerbungen in Discord prüfen und entscheiden"},
+    "rollen": {"setup": "Rollenvergabe einrichten", "bearbeiten": "Rollenvergabe bearbeiten"},
+    "ticket": {"setup": "Tickets einrichten", "bearbeiten": "Tickets konfigurieren",
+               "add": "Mitglieder zu Tickets hinzufügen", "remove": "Mitglieder aus Tickets entfernen",
+               "open": "Tickets für andere Mitglieder erstellen", "info": "Ticket-System-Informationen ansehen",
+               "manage": "Tickets über Schaltflächen verwalten"},
+    "cc_insel": {"setup": "cc-insel-Anbindung einrichten"},
+    "cc_ankuendigungen": {"setup": "CC-Ankündigungen einrichten"},
+    "name": {"others": "Minecraft-Namen anderer Mitglieder ändern"},
+    "abstimmung": {"link": "Abstimmungslink versenden"},
+    "time": {"set": "Server-Zeitzone ändern"},
+    "web": {"setup": "Web-Dashboard und WebAdmin-Rollen konfigurieren",
+            "features": "Discord-Einrichtungsübersicht öffnen"},
+    "wrapped": {"server": "Wrapped auf dem Server aktivieren oder pausieren"},
+    "raid": {"moderation.add": "Moderator-Rollen hinzufügen", "moderation.remove": "Moderator-Rollen entfernen",
+             "moderation.list": "Moderator-Rollen ansehen", "allow.add": "Raid-Ausnahme hinzufügen",
+             "allow.remove": "Raid-Ausnahme entfernen", "allow.list": "Raid-Ausnahmen ansehen",
+             "forbidden_count": "Gespeicherte Raid-Treffer zählen"},
+    "context": {"warn": "Mit Kontextmenü verwarnen"},
     "event": {"setup": "Event einrichten", "bearbeiten": "Event-Einstellungen bearbeiten",
               "erstellen": "Event erstellen", "list": "Event-Follower ansehen", "edit": "Event bearbeiten"},
     "moderation": {"setup": "Moderation einrichten", "bearbeiten": "Moderation konfigurieren",
@@ -30,12 +52,12 @@ DISCORD_COMMANDS = {
                    "warn": "Verwarnen", "warnings": "Verwarnungen ansehen", "logs": "Moderationslogs ansehen"},
     "spieleabend": {"setup": "Spieleabend einrichten", "bearbeiten": "Spieleabend konfigurieren",
                     "loeschen": "Spieleabend löschen"},
-    "voice": {"setup": "Voice Creator einrichten", "bearbeiten": "Voice Creator bearbeiten"},
-    "ticket": {"add": "Mitglieder zu Tickets hinzufügen", "remove": "Mitglieder aus Tickets entfernen",
-               "open": "Tickets für andere Mitglieder erstellen", "info": "Ticket-System-Informationen ansehen"},
+    "voice": {"setup": "Voice Creator einrichten", "bearbeiten": "Voice Creator bearbeiten",
+              "panel.manage": "Voice-Kanäle über das Panel verwalten",
+              "panel.transfer": "Voice-Host über das Panel übertragen"},
     "welcomer": {"setup": "Willkommen einrichten", "bearbeiten": "Willkommen bearbeiten"},
     "level": {"setup": "Level einrichten", "bearbeiten": "Level konfigurieren",
-              "reset": "Level zurücksetzen", "editxp": "XP bearbeiten"},
+              "reset": "Level zurücksetzen", "editxp": "XP bearbeiten", "debug": "Level-Diagnose ansehen"},
     "media": {"setup_media": "Medien einrichten", "bearbeiten": "Medien konfigurieren",
               "exportieren": "Medien exportieren"},
     "linkprotection": {"setup": "Linkschutz einrichten", "whitelist_add": "Domain freigeben",
@@ -47,7 +69,7 @@ DISCORD_COMMANDS = {
                        "role_list": "Rollenfreigaben ansehen", "approve": "Link-Anfragen freigeben"},
     "streamalerts": {"setup": "Streammeldungen einrichten", "bearbeiten": "Streammeldungen konfigurieren",
                      "add": "Stream hinzufügen", "edit": "Stream bearbeiten", "remove": "Stream entfernen",
-                     "toggle": "Stream umschalten", "list": "Streams ansehen",
+              "toggle": "Stream umschalten", "list": "Streams ansehen",
                      "check": "Stream prüfen", "resend": "Meldung erneut senden"},
     "nachricht": {"liste": "Bearbeitbare Nachrichten auflisten", "neu": "Nachricht erstellen",
                   "bearbeiten": "Nachricht bearbeiten"},
@@ -69,14 +91,15 @@ WEB_OPERATIONS = {
 
 
 def permission_catalog() -> dict[str, dict[str, str]]:
-    groups = {
-        "Web · Setup": {
-            f"web.setup.{key}.{action}": f"{label} · {verb}"
-            for key, label in SETUP_FEATURES.items() if key not in ADMIN_ONLY_SETUP
+    groups = {}
+    for category, features in SETUP_GROUPS.items():
+        groups[f"Web · Setup · {category}"] = {
+            f"web.setup.{feature.key}.{action}": f"{feature.name} · {verb}"
+            for feature in features if feature.web and feature.key not in ADMIN_ONLY_SETUP
             for action, verb in (("view", "Ansehen"), ("edit", "Bearbeiten"))
-        },
-        "Web · Dashboard": {f"web.{key}": label for key, label in WEB_OPERATIONS.items()},
-    }
+        }
+    groups["Web · Dashboard"] = {f"web.{key}": label for key, label in WEB_OPERATIONS.items()}
+    groups["Discord · /setup"] = {"discord.setup": "Einrichtungsübersicht öffnen"}
     for group, commands in DISCORD_COMMANDS.items():
         groups[f"Discord · /{group}"] = {
             f"discord.{group}.{name}": label for name, label in commands.items()
@@ -84,7 +107,12 @@ def permission_catalog() -> dict[str, dict[str, str]]:
     return groups
 
 
-PERMISSION_KEYS = frozenset(key for group in permission_catalog().values() for key in group)
+PERMISSION_KEYS = frozenset(key for group in permission_catalog().values() for key in group) | {ALL_BOT_PERMISSIONS}
+
+
+def valid_override(key: str) -> bool:
+    return (key in PERMISSION_KEYS or
+            (key.startswith(DENY_PREFIX) and key[len(DENY_PREFIX):] in PERMISSION_KEYS - {ALL_BOT_PERMISSIONS}))
 _cache: dict[str, tuple[float, dict[str, set[str]]]] = {}
 _lock = threading.RLock()
 _TTL = 15
@@ -110,29 +138,46 @@ def load_role_permissions(guild_id: str, *, fresh: bool = False) -> dict[str, se
     for row in rows:
         keys = row.get("permissions")
         if isinstance(keys, list):
-            grants[str(row["role_id"])] = {key for key in keys if isinstance(key, str) and key in PERMISSION_KEYS}
+            grants[str(row["role_id"])] = {key for key in keys if isinstance(key, str) and valid_override(key)}
     with _lock:
         _cache[guild_id] = (time.monotonic(), grants)
     return {role: set(keys) for role, keys in grants.items()}
 
 
-def role_grants(guild_id: str, role_ids, permission: str) -> bool:
+def role_override(guild_id: str, role_ids, permission: str) -> bool | None:
+    """Return an explicit dashboard override, or None to retain the original rule."""
     if permission not in PERMISSION_KEYS or not guild_id:
-        return False
+        return None
     try:
         grants = load_role_permissions(guild_id)
-        # @everyone is implicit in Discord member role lists.
-        return any(permission in grants.get(str(role), ()) for role in {*role_ids, str(guild_id)})
+        entries = set().union(*(grants.get(str(role), set()) for role in {*role_ids, str(guild_id)}))
+        if DENY_PREFIX + permission in entries:
+            return False
+        implied = {
+            "web.tickets.view": "web.tickets.manage",
+            "web.applications.view": "web.applications.manage",
+            "web.moderation.view": "web.moderation.notes",
+        }.get(permission)
+        if permission.startswith("web.setup.") and permission.endswith(".view"):
+            implied = permission[:-5] + ".edit"
+        if permission in entries or (implied and implied in entries) or ALL_BOT_PERMISSIONS in entries:
+            return True
+        return None
     except Exception:
         log.warning("Rollenrechte für Server %s konnten nicht geladen werden", guild_id, exc_info=True)
-        return False
+        return None
+
+
+def role_grants(guild_id: str, role_ids, permission: str, *, default: bool = False) -> bool:
+    override = role_override(guild_id, role_ids, permission)
+    return default if override is None else override
 
 
 def save_role_permissions(guild_id: str, role_id: str, keys: list[str], actor_id: str) -> None:
     from datetime import datetime, timezone
     from bot.core.supabase_client import get_service_supabase
 
-    if any(key not in PERMISSION_KEYS for key in keys):
+    if any(not valid_override(key) for key in keys):
         raise ValueError("Unbekannte Berechtigung.")
     table = get_service_supabase().table("guild_role_permissions")
     if keys:

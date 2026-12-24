@@ -229,7 +229,8 @@ class WordFilterCog(commands.Cog):
                 "Nur auf Servern nutzbar.", ephemeral=True
             )
             return False
-        if not has_command_rights(interaction) and not await self.is_moderator(interaction.user, interaction.guild):
+        default = await self.is_moderator(interaction.user, interaction.guild)
+        if not has_command_rights(interaction, default=default):
             await interaction.response.send_message(
                 "Keine Berechtigung. (Admin / Moderator-Rolle / MBL)", ephemeral=True
             )

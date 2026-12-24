@@ -7,7 +7,7 @@ from discord import app_commands
 
 from bot.core.setup_catalog import SETUP_GROUPS
 from bot.core.supabase_client import get_supabase
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_admin_rights, has_command_rights
 from bot.utils.logger import get_logger
 
 logger = get_logger("web")
@@ -88,17 +88,25 @@ class FeatureHubView(discord.ui.View):
 
     async def open_bot_editor(self, interaction, *args):
         feature = self.feature
+        permission = "discord." + feature.command.lstrip("/").replace(" ", ".")
+        if (str(interaction.guild_id) != str(self.server_id)
+                or not has_command_rights(interaction, permission)):
+            await interaction.response.send_message("Keine Berechtigung für diese Einrichtung.", ephemeral=True)
+            return
         cog = self.bot.get_cog(feature.cog)
         command = getattr(cog, feature.editor, None)
         if command is None:
             await interaction.response.send_message(f"Der Editor ist gerade nicht verfügbar. Nutze `{feature.command}`.", ephemeral=True)
             return
         try:
+            interaction.extras["_inselbot_permission"] = permission
             await command.callback(cog, interaction, *args)
         except Exception:
             logger.exception("Einrichtung für %s konnte nicht geöffnet werden", feature.key)
             send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
             await send(f"Einrichtung derzeit nicht verfügbar. Versuche es erneut mit `{feature.command}`.", ephemeral=True)
+        finally:
+            interaction.extras.pop("_inselbot_permission", None)
 
 
 # ── WebAdmin Setup View ───────────────────────────────────────────────────────
@@ -235,7 +243,7 @@ class WebCog(commands.Cog):
     )
     async def web_features(self, interaction: discord.Interaction):
         """A single Discord entry point which keeps setup and later edits together."""
-        if not interaction.guild_id or not has_admin_rights(interaction):
+        if not interaction.guild_id or not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -255,7 +263,7 @@ class WebCog(commands.Cog):
         description="Konfiguriere Web-Dashboard Berechtigungen (WebAdmin-Rollen)"
     )
     async def web_setup(self, interaction: discord.Interaction):
-        if not interaction.guild_id or not has_admin_rights(interaction):
+        if not interaction.guild_id or not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

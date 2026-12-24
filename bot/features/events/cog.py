@@ -16,17 +16,15 @@ logger = get_logger("events")
 
 
 async def has_event_rights(interaction: discord.Interaction, bot: discord.Client) -> bool:
-    if has_command_rights(interaction):
-        return True
-    if str(interaction.user.id) == str(os.getenv("MBL")):
-        return True
-    if interaction.user.guild_permissions.administrator:
+    if not interaction.guild_id:
+        return False
+    from bot.utils.permissions import has_admin_rights
+    if has_admin_rights(interaction):
         return True
     config = await get_settings(str(interaction.guild_id))
-    if not config:
-        return False
-    role_ids = [r.strip() for r in config.get("event_role_ids", "").split(",") if r.strip()]
-    return any(str(r.id) in role_ids for r in interaction.user.roles)
+    role_ids = [r.strip() for r in (config or {}).get("event_role_ids", "").split(",") if r.strip()]
+    default = any(str(r.id) in role_ids for r in interaction.user.roles)
+    return has_command_rights(interaction, default=default)
 
 
 class SetupEventView(discord.ui.View):

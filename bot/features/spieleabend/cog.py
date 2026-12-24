@@ -73,10 +73,7 @@ class SpielabendCog(commands.Cog):
                 return
             delete_role_ids = config.get("delete_role_ids", "").split(",")
             user_role_ids   = [str(r.id) for r in interaction.user.roles]
-            has_permission  = (
-                any(rid in delete_role_ids for rid in user_role_ids)
-                or has_command_rights(interaction)
-            )
+            has_permission = any(rid in delete_role_ids for rid in user_role_ids)
             result = (supabase.table("game_nights").select("*").eq("guild_id", str(interaction.guild_id))
                       .eq("id", spieleabend_id).execute())
             if not result.data:
@@ -85,7 +82,7 @@ class SpielabendCog(commands.Cog):
             game_night = result.data[0]
             if str(interaction.user.id) == game_night["creator_id"]:
                 has_permission = True
-            if not has_permission:
+            if not has_command_rights(interaction, default=has_permission):
                 await interaction.followup.send("❌ Keine Berechtigung!")
                 return
             try:

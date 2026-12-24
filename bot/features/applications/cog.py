@@ -4,7 +4,7 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_admin_rights, has_command_rights
 from bot.utils.logger import get_logger
 from bot.features.media.forwarder import IMAGE_EXTENSIONS
 from bot.features.media.storage import store_discord_image
@@ -305,7 +305,7 @@ class ApplicationsCog(commands.Cog):
 
     @bewerbung.command(name="setup", description="Richte das Bewerbungs-System ein")
     async def bewerbung_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -325,7 +325,7 @@ class ApplicationsCog(commands.Cog):
 
     @bewerbung.command(name="bearbeiten", description="Bearbeite das Bewerbungs-System")
     async def bewerbung_bearbeiten(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

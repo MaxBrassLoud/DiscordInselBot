@@ -913,7 +913,7 @@ class ModerationCog(commands.Cog):
     @moderation.command(name="timeout", description="Versetzt einen User in den Timeout")
     @app_commands.describe(mitglied="Der User der in den Timeout versetzt werden soll")
     async def moderation_timeout(self, interaction: discord.Interaction, mitglied: discord.Member):
-        if not (interaction.user.guild_permissions.moderate_members or has_command_rights(interaction)):
+        if not has_command_rights(interaction, default=interaction.user.guild_permissions.moderate_members):
             await interaction.response.send_message("❌ Du benötigst die Berechtigung **Mitglieder moderieren**.", ephemeral=True)
             return
         if mitglied.id == interaction.user.id or mitglied.id == self.bot.user.id:
@@ -930,7 +930,7 @@ class ModerationCog(commands.Cog):
     @moderation.command(name="untimeout", description="Hebt den Timeout eines Users auf")
     @app_commands.describe(mitglied="Der User dessen Timeout aufgehoben werden soll", grund="Grund für die Aufhebung (optional)")
     async def moderation_untimeout(self, interaction: discord.Interaction, mitglied: discord.Member, grund: str | None = None):
-        if not (interaction.user.guild_permissions.moderate_members or has_command_rights(interaction)):
+        if not has_command_rights(interaction, default=interaction.user.guild_permissions.moderate_members):
             await interaction.response.send_message("❌ Du benötigst die Berechtigung **Mitglieder moderieren**.", ephemeral=True)
             return
         if not mitglied.is_timed_out():
@@ -957,7 +957,7 @@ class ModerationCog(commands.Cog):
     @moderation.command(name="warn", description="Verwarnt einen User (Log + DM)")
     @app_commands.describe(mitglied="Der User, der verwarnt werden soll")
     async def moderation_warn(self, interaction: discord.Interaction, mitglied: discord.Member):
-        if not has_command_rights(interaction) and not interaction.user.guild_permissions.kick_members and not interaction.user.guild_permissions.manage_permissions:
+        if not has_command_rights(interaction, default=(interaction.user.guild_permissions.kick_members or interaction.user.guild_permissions.manage_permissions)):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         await interaction.response.send_modal(WarnModal(mitglied))
@@ -965,7 +965,7 @@ class ModerationCog(commands.Cog):
     @moderation.command(name="warnings", description="Zeigt alle Verwarnungen eines Users")
     @app_commands.describe(mitglied="Der User, dessen Verwarnungen angezeigt werden sollen")
     async def moderation_warnings(self, interaction: discord.Interaction, mitglied: discord.Member):
-        if not has_command_rights(interaction) and not interaction.user.guild_permissions.kick_members and not interaction.user.guild_permissions.manage_permissions:
+        if not has_command_rights(interaction, default=(interaction.user.guild_permissions.kick_members or interaction.user.guild_permissions.manage_permissions)):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         await _list_warnings(interaction, mitglied)
@@ -981,7 +981,7 @@ class ModerationCog(commands.Cog):
         user: discord.Member | None = None,
         limit: int = 20
     ):
-        if not has_command_rights(interaction) and not interaction.user.guild_permissions.kick_members and not interaction.user.guild_permissions.manage_permissions:
+        if not has_command_rights(interaction, default=(interaction.user.guild_permissions.kick_members or interaction.user.guild_permissions.manage_permissions)):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         if limit < 1:
@@ -1151,7 +1151,7 @@ class ModerationCog(commands.Cog):
 
 @app_commands.context_menu(name="Verwarnen")
 async def context_warn(interaction: discord.Interaction, member: discord.Member):
-    if not has_command_rights(interaction) and not interaction.user.guild_permissions.kick_members:
+    if not has_command_rights(interaction, "discord.context.warn", default=interaction.user.guild_permissions.kick_members):
         await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
         return
     await interaction.response.send_modal(WarnModal(member))

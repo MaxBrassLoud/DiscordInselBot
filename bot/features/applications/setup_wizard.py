@@ -224,11 +224,21 @@ class AppWizardStep2View(discord.ui.View):
         )
 
     async def _on_newbie(self, interaction: discord.Interaction):
+        from bot.utils.role_assignment import can_configure_role
+        role = interaction.guild.get_role(int(interaction.data["values"][0]))
+        if not can_configure_role(interaction.user, role):
+            await interaction.response.send_message("Diese Rolle darfst du nicht automatisch vergeben lassen.", ephemeral=True)
+            return
         self.state["newbie_role_id"] = interaction.data["values"][0]
         self._rebuild()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)
 
     async def _on_member(self, interaction: discord.Interaction):
+        from bot.utils.role_assignment import can_configure_role
+        role = interaction.guild.get_role(int(interaction.data["values"][0]))
+        if not can_configure_role(interaction.user, role):
+            await interaction.response.send_message("Diese Rolle darfst du nicht automatisch vergeben lassen.", ephemeral=True)
+            return
         self.state["member_role_id"] = interaction.data["values"][0]
         self._rebuild()
         await interaction.response.edit_message(embed=self.build_embed(), view=self)

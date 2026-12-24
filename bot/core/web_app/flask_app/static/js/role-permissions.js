@@ -10,8 +10,12 @@
   const save = document.getElementById('savePermissions');
   const reset = document.getElementById('resetPermissions');
   const reload = document.getElementById('reloadPermissions');
+  const fullButton = document.getElementById('fullPermissions');
+  const selectVisible = document.getElementById('selectVisiblePermissions');
+  const clear = document.getElementById('clearPermissions');
   const tabs = [...root.querySelectorAll('[data-scope]')];
-  let roles = [], grants = {}, selected = '', scope = 'web', dirty = false, busy = false;
+  const fullKey = 'bot.all';
+  let roles = [], grants = {}, selected = '', scope = 'web', dirty = false, busy = false, full = false;
 
   const webDescriptions = {
     'web.tickets.view': 'Zeigt alle Tickets des Servers im Dashboard an.',
@@ -23,6 +27,11 @@
   };
   function describe(key, label) {
     if (webDescriptions[key]) return webDescriptions[key];
+    if (key === 'discord.time.set') return 'Erlaubt das Ändern der Server-Zeitzone über /time.';
+    if (key === 'discord.context.warn' || key === 'discord.ticket.manage' ||
+        key === 'discord.bewerbung.review' || key.startsWith('discord.voice.panel.')) {
+      return 'Erlaubt diese Aktion in den Discord-Schaltflächen oder im Kontextmenü.';
+    }
     if (key === 'discord.linkprotection.approve') {
       return 'Erlaubt das Freigeben oder Ablehnen von Link-Anfragen über die Moderationsschaltflächen.';
     }
@@ -38,19 +47,50 @@
     }
     return '';
   }
-  const checked = () => [...groups.querySelectorAll('input:checked')].map(el => el.value).sort();
+  const controls = () => [...groups.querySelectorAll('.permission-choice')];
+  const checked = () => {
+    const keys = full ? [fullKey] : [];
+    for (const control of controls()) {
+      if (control.value === 'deny') keys.push('deny:' + control.dataset.key);
+      if (!full && control.value === 'allow') keys.push(control.dataset.key);
+    }
+    return keys.sort();
+  };
+  function updateGroups() {
+    groups.querySelectorAll('.permission-group').forEach(group => {
+      const inputs = [...group.querySelectorAll('.permission-choice')];
+      const count = inputs.filter(input => input.value !== 'default').length;
+      group.querySelector('.group-count').textContent = count + ' / ' + inputs.length;
+      group.querySelector('.group-select').disabled = inputs.every(input => input.value === 'allow');
+      group.querySelector('.group-clear').disabled = count === 0;
+      group.querySelector('.group-deny').disabled = inputs.every(input => input.value === 'deny');
+    });
+    fullButton.setAttribute('aria-pressed', String(full));
+  }
+  function setInputs(inputs, value) {
+    if (busy) return;
+    if (value === 'default') full = false;
+    inputs.forEach(input => { input.value = value; });
+    update();
+  }
   function message(text, state = '') {
     status.textContent = text;
     status.dataset.state = state;
   }
   function update() {
+    updateGroups();
     dirty = JSON.stringify(checked()) !== JSON.stringify([...(grants[selected] || [])].sort());
     save.disabled = reset.disabled = busy || !selected || !dirty;
+    fullButton.disabled = selectVisible.disabled = clear.disabled = busy || !selected;
     message(dirty ? 'Ungespeicherte Änderungen' : 'Alle Änderungen gespeichert', dirty ? 'dirty' : '');
   }
   function renderSelection() {
     const active = new Set(grants[selected] || []);
-    groups.querySelectorAll('input').forEach(el => { el.checked = active.has(el.value); });
+    full = active.has(fullKey);
+    controls().forEach(el => {
+      const key = el.dataset.key;
+      el.value = active.has('deny:' + key) ? 'deny' : (full || active.has(key) ? 'allow' : 'default');
+    });
     const role = roles.find(item => item.id === selected);
     title.textContent = role ? 'Rolle bearbeiten – ' + role.name : 'Rolle bearbeiten';
     select.value = selected;
@@ -98,9 +138,27 @@
       group.dataset.scope = heading.startsWith('Web') ? 'web' : 'discord';
       group.open = group.dataset.scope === 'web';
       const summary = document.createElement('summary');
-      summary.textContent = heading;
+      const summaryName = document.createElement('span');
+      summaryName.textContent = heading;
+      const count = document.createElement('span');
+      count.className = 'group-count';
+      summary.append(summaryName, count);
       const items = document.createElement('div');
       items.className = 'permission-items';
+      const toolbar = document.createElement('div');
+      toolbar.className = 'group-tools';
+      for (const [label, className, value] of [
+        ['Kategorie erlauben', 'group-select', 'allow'], ['Kategorie verweigern', 'group-deny', 'deny'],
+        ['Kategorie auf Standard', 'group-clear', 'default']
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = label;
+        button.addEventListener('click', () => setInputs([...items.querySelectorAll('.permission-choice')], value));
+        toolbar.append(button);
+      }
+      items.append(toolbar);
       for (const [key, label] of Object.entries(permissions)) {
         const row = document.createElement('label');
         row.className = 'permission-row';
@@ -110,11 +168,13 @@
         name.textContent = label;
         const desc = document.createElement('small');
         desc.textContent = describe(key, label);
-        const input = document.createElement('input');
-        input.type = 'checkbox';
-        input.setAttribute('role', 'switch');
+        const input = document.createElement('select');
+        input.className = 'permission-choice';
         input.setAttribute('aria-label', label);
-        input.value = key;
+        input.dataset.key = key;
+        for (const [value, text] of [['default', 'Standard'], ['allow', 'Erlauben'], ['deny', 'Verweigern']]) {
+          input.add(new Option(text, value));
+        }
         copy.append(name, desc);
         row.append(copy, input);
         items.append(row);
@@ -131,7 +191,7 @@
       const inScope = scope === 'all' || group.dataset.scope === scope;
       let matches = 0;
       group.querySelectorAll('.permission-row').forEach(row => {
-        const match = !query || (row.textContent + ' ' + row.querySelector('input').value + ' ' +
+        const match = !query || (row.textContent + ' ' + row.querySelector('.permission-choice').dataset.key + ' ' +
           group.querySelector('summary').textContent).toLocaleLowerCase().includes(query);
         row.hidden = !match;
         if (match) matches++;
@@ -170,7 +230,22 @@
     }
   }
   select.addEventListener('change', () => choose(select.value));
-  groups.addEventListener('change', update);
+  groups.addEventListener('change', event => {
+    if (event.target.value === 'default') full = false;
+    update();
+  });
+  fullButton.addEventListener('click', () => {
+    if (busy || !selected) return;
+    if (selected === root.dataset.guild && !confirm('Vollzugriff für @everyone gilt für alle Mitglieder. Fortfahren?')) return;
+    full = true;
+    controls().forEach(input => { input.value = 'allow'; });
+    update();
+  });
+  selectVisible.addEventListener('click', () => {
+    const inputs = [...groups.querySelectorAll('.permission-group:not([hidden]) .permission-row:not([hidden]) .permission-choice')];
+    setInputs(inputs, 'allow');
+  });
+  clear.addEventListener('click', () => setInputs(controls(), 'default'));
   search.addEventListener('input', filter);
   tabs.forEach(tab => tab.addEventListener('click', () => {
     scope = tab.dataset.scope;
@@ -184,6 +259,8 @@
   reload.addEventListener('click', () => { if (!dirty || confirm('Ungespeicherte Änderungen verwerfen?')) load(); });
   save.addEventListener('click', async () => {
     const permissions = checked();
+    if (selected === root.dataset.guild && permissions.includes(fullKey) &&
+        !confirm('Wirklich allen Mitgliedern sämtliche Bot-Rechte geben?')) return;
     busy = true;
     select.disabled = save.disabled = reset.disabled = reload.disabled = true;
     groups.inert = list.inert = true;

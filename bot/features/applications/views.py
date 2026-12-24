@@ -656,17 +656,12 @@ class ApplicationChannelView(discord.ui.View):
     def _is_staff_member(member: discord.Member, cfg: dict) -> bool:
         if member is None:
             return False
-        from bot.utils.permissions import has_admin_rights
-        if has_admin_rights(member):
-            return True
+        from bot.utils.permissions import member_has_permission
         perms = getattr(member, "guild_permissions", None)
-        if perms is not None and (getattr(perms, "administrator", False)
-                                  or getattr(perms, "manage_guild", False)):
-            return True
         staff_ids = {r.strip() for r in ((cfg or {}).get("staff_role_ids") or "").split(",") if r.strip()}
-        if not staff_ids:
-            return False
-        return bool(staff_ids & {str(r.id) for r in getattr(member, "roles", [])})
+        default = bool(perms and (getattr(perms, "administrator", False) or getattr(perms, "manage_guild", False)))
+        default = default or bool(staff_ids & {str(r.id) for r in getattr(member, "roles", [])})
+        return member_has_permission(member, "discord.bewerbung.review", default=default)
 
     def _is_staff(self, member: discord.Member, cfg: dict | None = None) -> bool:
         return self._is_staff_member(member, self.cfg if cfg is None else cfg)

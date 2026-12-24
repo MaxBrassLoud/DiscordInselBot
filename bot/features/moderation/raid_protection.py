@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot.utils.logger import get_logger
+from bot.utils.permissions import has_command_rights
 
 from .raid.case import ImageEvidence, RaidCase
 from .raid.config import CONFIG, NOT_ALLOWED_ACTIONS, RAID_ACTIONS
@@ -51,7 +52,8 @@ async def _require_moderator(interaction: discord.Interaction) -> bool:
             "System nicht bereit.", ephemeral=True
         )
         return False
-    if not await cog.is_moderator(interaction.user, interaction.guild):
+    default = await cog.is_moderator(interaction.user, interaction.guild)
+    if not has_command_rights(interaction, default=default):
         await interaction.response.send_message(
             "Keine Berechtigung. (Admin / Moderator-Rolle / MBL)", ephemeral=True
         )

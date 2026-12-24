@@ -28,7 +28,9 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
 
     def _check_access(user: dict, server_id: str) -> bool:
         from .ticket_setup_routes import _discord_admin_on_server
-        return bool(server_id and _discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl))
+        from .role_access import setup_allowed
+        admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+        return setup_allowed(user, server_id, "applications", admin, _bot_get)
 
     def _parse_role_ids(raw) -> list[str]:
         if not raw:
@@ -79,6 +81,16 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
             from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
+            existing = sb.table("application_servers").select("server_id,newbie_role_id,member_role_id").eq("server_id", server_id).execute()
+            previous = existing.data[0] if existing.data else {}
+            from bot.utils.role_assignment import can_configure_role_from_api
+            from .ticket_setup_routes import _discord_admin_on_server
+            admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+            for field in ("newbie_role_id", "member_role_id"):
+                role_id = body.get(field)
+                if (role_id and str(role_id) != str(previous.get(field))
+                        and not can_configure_role_from_api(user, server_id, role_id, _bot_get, admin)):
+                    return jsonify({"error": "Diese Rolle darfst du nicht automatisch vergeben lassen."}), 403
 
             staff_ids   = body.get("staff_role_ids", [])
             web_adm_ids = body.get("web_admin_role_ids", [])
@@ -106,7 +118,6 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
             if "acceptance_message" in body:
                 data["acceptance_message"] = body["acceptance_message"]
 
-            existing = sb.table("application_servers").select("server_id").eq("server_id", server_id).execute()
             if existing.data:
                 sb.table("application_servers").update(data).eq("server_id", server_id).execute()
             else:

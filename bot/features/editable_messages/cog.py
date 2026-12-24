@@ -32,17 +32,12 @@ def _can_manage_named_messages(interaction: discord.Interaction, permission=None
     user = interaction.user
     if not isinstance(user, discord.Member):
         return False
-    if has_command_rights(interaction, permission):
-        return True
-    if user.guild_permissions.administrator or user.guild_permissions.manage_messages:
-        return True
-    if str(user.id) == str(os.getenv("MBL")):
-        return True
-    return any(
+    default = user.guild_permissions.manage_messages or any(
         marker in role.name.casefold()
         for role in user.roles
         for marker in STAFF_ROLE_MARKERS
     )
+    return has_command_rights(interaction, permission, default=default)
 
 
 def _get_message_record(guild_id: int, record_id: int) -> dict | None:

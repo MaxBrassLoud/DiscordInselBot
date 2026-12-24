@@ -13,8 +13,8 @@ def has_admin_rights(interaction: discord.Interaction) -> bool:
     return False
 
 
-def has_command_rights(interaction: discord.Interaction, permission: str | None = None) -> bool:
-    """Check a single registered command grant without granting admin rights."""
+def has_command_rights(interaction: discord.Interaction, permission: str | None = None, *, default: bool = False) -> bool:
+    """Apply a dashboard override to the command's original permission rule."""
     from bot.core.role_permissions import role_grants
 
     if has_admin_rights(interaction):
@@ -23,12 +23,27 @@ def has_command_rights(interaction: discord.Interaction, permission: str | None 
     user = getattr(interaction, "user", None)
     roles = getattr(user, "roles", None)
     if not guild_id or roles is None:
-        return False
+        return default
+    if permission is None:
+        permission = (getattr(interaction, "extras", None) or {}).get("_inselbot_permission")
     if permission is None:
         command = getattr(interaction, "command", None)
         name = getattr(command, "qualified_name", "")
         permission = "discord." + name.replace(" ", ".")
-    return role_grants(str(guild_id), (str(role.id) for role in roles), permission)
+    return role_grants(str(guild_id), (str(role.id) for role in roles), permission, default=default)
+
+
+def member_has_permission(member, permission: str, *, default: bool = False) -> bool:
+    """Check a registered server permission for a Discord member or panel action."""
+    from bot.core.role_permissions import role_grants
+
+    if has_admin_rights(member):
+        return True
+    guild_id = getattr(getattr(member, "guild", None), "id", None)
+    roles = getattr(member, "roles", None)
+    if not guild_id or roles is None:
+        return default
+    return role_grants(str(guild_id), (str(role.id) for role in roles), permission, default=default)
 
 
 async def has_staff_role(member: discord.Member, role_ids: list[str]) -> bool:

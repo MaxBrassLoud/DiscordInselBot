@@ -509,6 +509,10 @@ class AppRoleSettingsView(discord.ui.View):
             min_values=1, max_values=1, row=0,
         )
         async def _newbie(i):
+            from bot.utils.role_assignment import can_configure_role
+            if not can_configure_role(i.user, i.guild.get_role(int(i.data["values"][0]))):
+                await i.response.send_message("Diese Rolle darfst du nicht automatisch vergeben lassen.", ephemeral=True)
+                return
             self.cfg["newbie_role_id"] = i.data["values"][0]
             await i.response.edit_message(embed=self.build_embed(), view=self)
         newbie_sel.callback = _newbie
@@ -519,6 +523,10 @@ class AppRoleSettingsView(discord.ui.View):
             min_values=1, max_values=1, row=1,
         )
         async def _member(i):
+            from bot.utils.role_assignment import can_configure_role
+            if not can_configure_role(i.user, i.guild.get_role(int(i.data["values"][0]))):
+                await i.response.send_message("Diese Rolle darfst du nicht automatisch vergeben lassen.", ephemeral=True)
+                return
             self.cfg["member_role_id"] = i.data["values"][0]
             await i.response.edit_message(embed=self.build_embed(), view=self)
         member_sel.callback = _member

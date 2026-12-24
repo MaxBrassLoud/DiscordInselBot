@@ -10,7 +10,7 @@ from discord.ext import commands
 
 from bot.core.supabase_client import get_service_supabase
 from bot.features.cc_setup_link import send_setup_link
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 
 logger = get_logger("cc_announcements")
@@ -100,7 +100,7 @@ class CCAnnouncementCog(commands.Cog):
         if not interaction.guild_id:
             await interaction.response.send_message("❌ Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True)
             return
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         values = (

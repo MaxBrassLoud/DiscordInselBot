@@ -4,7 +4,7 @@ import secrets
 from flask import jsonify, render_template, request, session
 
 from bot.core.role_permissions import (
-    SETUP_FEATURES, load_role_permissions, permission_catalog, save_role_permissions,
+    SETUP_FEATURES, load_role_permissions, permission_catalog, save_role_permissions, valid_override,
 )
 from .role_access import setup_allowed
 from .ticket_setup_routes import _discord_admin_on_server
@@ -67,8 +67,11 @@ def register_role_permission_routes(app, login_required, is_mbl, bot_get, cached
             if role_id not in {str(role["id"]) for role in roles}:
                 return jsonify({"error": "Diese Rolle gehört nicht zum Server."}), 400
             if (not isinstance(keys, list) or not all(isinstance(k, str) for k in keys)
-                    or not set(keys).issubset({k for group in permission_catalog().values() for k in group})):
+                    or not all(valid_override(key) for key in keys)):
                 return jsonify({"error": "Unbekannte Berechtigung."}), 400
+            from bot.core.role_permissions import ALL_BOT_PERMISSIONS
+            if ALL_BOT_PERMISSIONS in keys and any(not key.startswith("deny:") and key != ALL_BOT_PERMISSIONS for key in keys):
+                return jsonify({"error": "Vollzugriff kann nur mit Verweigerungen kombiniert werden."}), 400
             save_role_permissions(guild_id, role_id, keys, str(session["user"]["id"]))
             return jsonify({"ok": True})
         except Exception:

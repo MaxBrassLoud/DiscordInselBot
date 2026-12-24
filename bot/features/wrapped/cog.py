@@ -22,7 +22,7 @@ from discord.ext import commands, tasks
 from bot.core.guild_time import get_timezone
 from bot.core.supabase_client import get_service_supabase
 from bot.utils.logger import get_logger
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_admin_rights, has_command_rights
 from .presentation import WrappedPages, wrapped_page
 from .service import (
     YearSummary,
@@ -640,7 +640,7 @@ class WrappedCog(commands.Cog):
     @wrapped.command(name="server", description="[Admin] Aktiviere oder pausiere Insel-Wrapped auf diesem Server")
     @app_commands.describe(aktiviert="Bei Aus werden keine neuen Wrapped-Aggregate erfasst.")
     async def wrapped_server(self, interaction: discord.Interaction, aktiviert: bool):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         server_id = str(interaction.guild_id)

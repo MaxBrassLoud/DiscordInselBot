@@ -31,7 +31,7 @@ import requests
 from supabase import ClientOptions, create_client
 from flask import (
     Flask, render_template, redirect, url_for,
-    request, session, jsonify, g, send_from_directory, has_request_context,
+    request, session, jsonify, g, send_from_directory,
 )
 from bot.core.supabase_client import (
     bind_user_access_token,
@@ -1049,37 +1049,22 @@ def _is_mbl(user: dict) -> bool:
     return bool(MBL_ID and str(user.get("id", "")) == MBL_ID)
 
 
-def _dashboard_admin(user: dict, server_id: str) -> bool:
-    if not server_id:
-        return False
-    key = (str(user.get("id") or ""), str(server_id))
-    cache = None
-    if has_request_context():
-        cache = g.setdefault("dashboard_admin_checks", {})
-        if key in cache:
-            return cache[key]
-    from .ticket_setup_routes import _discord_admin_on_server
-    result = bool(_discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl))
-    if cache is not None:
-        cache[key] = result
-    return result
-
-
-def _web_permission(user: dict, server_id: str, permission: str) -> bool:
+def _web_permission(user: dict, server_id: str, permission: str, *, default: bool = False) -> bool:
     from bot.core.role_permissions import role_grants
     if _is_mbl(user):
         return True
     if not server_id or server_id not in (user.get("server_roles") or {}):
-        return False
-    return role_grants(server_id, _get_user_roles_for_server(user, server_id), "web." + permission)
+        return default
+    return role_grants(server_id, _get_user_roles_for_server(user, server_id), "web." + permission, default=default)
 
 
 def _can_add_moderation_note(user: dict, server_id: str) -> bool:
-    if _dashboard_admin(user, server_id) or _web_permission(user, server_id, "moderation.notes"):
+    if _is_mbl(user):
         return True
     roles = _get_user_roles_for_server(user, server_id)
-    return bool(roles & (set(_load_ticket_server_perms(server_id)["web_admin_role_ids"])
-                         | set(_load_app_server_perms(server_id)["web_admin_role_ids"])))
+    default = bool(roles & (set(_load_ticket_server_perms(server_id)["web_admin_role_ids"])
+                            | set(_load_app_server_perms(server_id)["web_admin_role_ids"])))
+    return _web_permission(user, server_id, "moderation.notes", default=default)
 
 
 def _dashboard_client(user: dict, server_id: str):
@@ -1090,7 +1075,7 @@ def _dashboard_client(user: dict, server_id: str):
     """
     permissions = ("tickets.view", "tickets.manage", "applications.view",
                    "applications.manage", "moderation.view", "moderation.notes")
-    if _dashboard_admin(user, server_id) or any(_web_permission(user, server_id, p) for p in permissions):
+    if any(_web_permission(user, server_id, p) for p in permissions):
         return get_service_supabase()
     return None
 
@@ -1146,12 +1131,11 @@ def _user_has_dashboard_access(uid: str, server_roles: dict[str, list[str]]) -> 
 
     for sid, roles in server_roles.items():
         role_set = {str(r) for r in roles}
-        if _dashboard_admin({"id": uid}, sid):
-            return True
         try:
             from bot.core.role_permissions import load_role_permissions
             grants = load_role_permissions(sid)
-            if any(grants.get(r) for r in role_set | {sid}):
+            if any(any(not key.startswith("deny:") for key in grants.get(r, ()))
+                   for r in role_set | {sid}):
                 return True
         except Exception:
             pass
@@ -1203,8 +1187,8 @@ def _user_has_dashboard_access(uid: str, server_roles: dict[str, list[str]]) -> 
 # Berechtigungsprüfungen pro Server
 # ══════════════════════════════════════════════════════════════════════════════
 
-def can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
-    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "tickets.view") or _web_permission(user, server_id, "tickets.manage"):
+def _default_can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
+    if _is_mbl(user):
         return True
 
     roles = _get_user_roles_for_server(user, server_id)
@@ -1231,8 +1215,8 @@ def can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
     return False
 
 
-def can_see_application(user: dict, app: dict, server_id: str) -> bool:
-    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "applications.view") or _web_permission(user, server_id, "applications.manage"):
+def _default_can_see_application(user: dict, app: dict, server_id: str) -> bool:
+    if _is_mbl(user):
         return True
 
     roles = _get_user_roles_for_server(user, server_id)
@@ -1254,11 +1238,9 @@ def can_see_application(user: dict, app: dict, server_id: str) -> bool:
     return False
 
 
-def can_see_moderation(user: dict, server_id: str) -> bool:
+def _default_can_see_moderation(user: dict, server_id: str) -> bool:
     """Moderations- und Auditdaten sind ausschließlich für Web-Admins sichtbar."""
-    if (_is_mbl(user) or _dashboard_admin(user, server_id)
-            or _web_permission(user, server_id, "moderation.view")
-            or _web_permission(user, server_id, "moderation.notes")):
+    if _is_mbl(user):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
@@ -1268,8 +1250,8 @@ def can_see_moderation(user: dict, server_id: str) -> bool:
     return bool(roles & (ticket_admins | app_admins))
 
 
-def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
-    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "tickets.manage"):
+def _default_can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
+    if _is_mbl(user):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
@@ -1281,12 +1263,32 @@ def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
     return bool(roles & module_roles)
 
 
-def can_manage_application(user: dict, server_id: str) -> bool:
-    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "applications.manage"):
+def _default_can_manage_application(user: dict, server_id: str) -> bool:
+    if _is_mbl(user):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     perms = _load_app_server_perms(server_id)
     return bool(roles & (set(perms["web_admin_role_ids"]) | set(perms["staff_role_ids"])))
+
+
+def can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
+    return _web_permission(user, server_id, "tickets.view", default=_default_can_see_ticket(user, ticket, server_id))
+
+
+def can_see_application(user: dict, app: dict, server_id: str) -> bool:
+    return _web_permission(user, server_id, "applications.view", default=_default_can_see_application(user, app, server_id))
+
+
+def can_see_moderation(user: dict, server_id: str) -> bool:
+    return _web_permission(user, server_id, "moderation.view", default=_default_can_see_moderation(user, server_id))
+
+
+def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
+    return _web_permission(user, server_id, "tickets.manage", default=_default_can_manage_ticket(user, ticket, server_id))
+
+
+def can_manage_application(user: dict, server_id: str) -> bool:
+    return _web_permission(user, server_id, "applications.manage", default=_default_can_manage_application(user, server_id))
 
 
 def has_moderation_access(user: dict) -> bool:
@@ -1311,8 +1313,6 @@ def _dashboard_access_rank(user: dict, server_id: str) -> int:
     """Mirror Discord-role access into the compact RLS access directory."""
     if _is_mbl(user):
         return 3
-    if _dashboard_admin(user, server_id):
-        return 2
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
         return 0

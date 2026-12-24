@@ -829,9 +829,14 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
+            from bot.utils.role_assignment import can_configure_role_from_api
+            from .ticket_setup_routes import _discord_admin_on_server
+            admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+            body = request.get_json(silent=True) or {}
+            if not can_configure_role_from_api(user, server_id, body.get("role_id", ""), _bot_get, admin):
+                return jsonify({"error": "Diese Rolle darfst du nicht zur Selbstvergabe freigeben."}), 403
             from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
-            body = request.get_json() or {}
             result = sb.table("role_modules").insert({
                 "guild_id":     server_id,
                 "role_id":      body.get("role_id", ""),

@@ -31,6 +31,7 @@ from discord.ext import commands
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
+from bot.utils.permissions import has_command_rights
 
 logger = get_logger("minecraft_names")
 
@@ -46,6 +47,8 @@ _MBL_IDS: set[str] = {
 # ──────────────────────────────────────────────────────────────────────────────
 
 def _can_manage_names(interaction: discord.Interaction) -> bool:
+    if has_command_rights(interaction):
+        return True
     if str(interaction.user.id) in _MBL_IDS:
         return True
     if isinstance(interaction.user, discord.Member):

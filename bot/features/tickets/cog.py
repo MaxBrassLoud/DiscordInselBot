@@ -207,7 +207,7 @@ class TicketsCog(commands.Cog):
 
     @ticket.command(name="setup", description="Richte das Ticket-System ein (Schritt-für-Schritt)")
     async def ticket_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -235,7 +235,7 @@ class TicketsCog(commands.Cog):
         description="Bearbeite das Ticket-System (Module, Kanäle, Kategorie, Panel)",
     )
     async def ticket_bearbeiten(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -301,8 +301,8 @@ class TicketsCog(commands.Cog):
             module = {"name": ticket["module"], "staff_role_ids": []}
 
         # Berechtigung prüfen
-        is_staff = has_command_rights(interaction) or \
-            any(str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles)
+        is_staff = has_command_rights(interaction, default=any(
+            str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles))
         if not is_staff:
             await interaction.followup.send("❌ Nur Staff kann Mitglieder hinzufügen.", ephemeral=True)
             return
@@ -407,8 +407,8 @@ class TicketsCog(commands.Cog):
         if not module:
             module = {"name": ticket["module"], "staff_role_ids": []}
 
-        is_staff = has_command_rights(interaction) or \
-            any(str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles)
+        is_staff = has_command_rights(interaction, default=any(
+            str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles))
         if not is_staff:
             await interaction.followup.send("❌ Nur Staff kann Mitglieder entfernen.", ephemeral=True)
             return
@@ -522,9 +522,9 @@ class TicketsCog(commands.Cog):
 
         staff_role_ids = set(module.get("staff_role_ids", []))
         user_role_ids  = {str(r.id) for r in interaction.user.roles}
-        is_admin       = has_command_rights(interaction)
+        is_admin       = has_command_rights(interaction, default=bool(staff_role_ids & user_role_ids))
 
-        if not is_admin and not (staff_role_ids & user_role_ids):
+        if not is_admin:
             await interaction.response.send_message(
                 f"❌ Du hast keinen Staff-Zugang für das Modul **{module['name']}**.", ephemeral=True
             )
@@ -569,7 +569,7 @@ class TicketsCog(commands.Cog):
                         .data or []
                     )
                     mod_role_ids = {r["role_id"] for r in roles}
-                    if not (mod_role_ids & user_role_ids):
+                    if not has_command_rights(interaction, "discord.ticket.open", default=bool(mod_role_ids & user_role_ids)):
                         continue
 
                 emoji = m.get("button_emoji") or ""

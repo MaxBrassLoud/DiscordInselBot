@@ -1,7 +1,7 @@
 """Authorization shared by the setup editors and the role-management page."""
 from flask import request
 
-from bot.core.role_permissions import ADMIN_ONLY_SETUP, SETUP_FEATURES, load_role_permissions
+from bot.core.role_permissions import ADMIN_ONLY_SETUP, SETUP_FEATURES, role_grants
 
 
 def setup_feature_from_path(path: str) -> str | None:
@@ -28,13 +28,8 @@ def allowed_setup_features(user, guild_id, admin_check, bot_get):
     roles = verified_roles(user, guild_id, bot_get)
     if not roles:
         return set()
-    try:
-        grants = load_role_permissions(guild_id)
-    except Exception:
-        return set()
-    keys = set().union(*(grants.get(role, set()) for role in roles))
     return {feature for feature in SETUP_FEATURES if feature not in ADMIN_ONLY_SETUP
-            and any(f"web.setup.{feature}.{action}" in keys for action in ("view", "edit"))}
+            and role_grants(guild_id, roles, f"web.setup.{feature}.view")}
 
 
 def setup_allowed(user, guild_id, feature, admin_check, bot_get, *, method=None):
@@ -47,13 +42,8 @@ def setup_allowed(user, guild_id, feature, admin_check, bot_get, *, method=None)
     roles = verified_roles(user, guild_id, bot_get)
     if not roles:
         return False
-    try:
-        grants = load_role_permissions(guild_id)
-    except Exception:
-        return False
-    keys = set().union(*(grants.get(role, set()) for role in roles))
     action = "view" if (method or request.method) in {"GET", "HEAD", "OPTIONS"} else "edit"
-    return f"web.setup.{feature}.{action}" in keys or f"web.setup.{feature}.edit" in keys
+    return role_grants(guild_id, roles, f"web.setup.{feature}.{action}")
 
 
 def shared_setup_access(user, guild_id, admin_check, bot_get):

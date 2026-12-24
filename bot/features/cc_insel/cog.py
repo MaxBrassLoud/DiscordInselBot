@@ -9,7 +9,7 @@ from discord.ext import commands
 
 from bot.features.cc_setup_link import send_setup_link
 from bot.core.supabase_client import get_service_supabase
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 
 def _read_config(server_id: str) -> dict:
@@ -51,7 +51,8 @@ class CCInselSetupModal(discord.ui.Modal, title="cc-insel Ticket-Anbindung"):
             self.add_item(field)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        if not interaction.guild_id or str(interaction.guild_id) != self.server_id or not has_admin_rights(interaction):
+        if (not interaction.guild_id or str(interaction.guild_id) != self.server_id
+                or not has_command_rights(interaction, "discord.cc_insel.setup")):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         mode = self.mode.value.strip().casefold()
@@ -95,7 +96,7 @@ class CCInselSetupCog(commands.Cog):
         if not interaction.guild_id:
             await interaction.response.send_message("❌ Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True)
             return
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         try:

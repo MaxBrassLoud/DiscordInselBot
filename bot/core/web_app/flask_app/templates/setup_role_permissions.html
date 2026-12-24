@@ -45,7 +45,13 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
         <input id="permissionSearch" type="search" placeholder="Berechtigungen suchen" aria-label="Berechtigungen suchen">
       </label>
-      <p class="role-help">Admins und MBL haben Vollzugriff. Rechte mehrerer Rollen werden zusammengeführt. Rechte für @everyone gelten für alle Mitglieder.</p>
+      <p class="role-help">Standard verwendet die bisherigen Bot- und Dashboard-Regeln. Erlauben oder Verweigern überschreibt diese für die gewählte Rolle. Admins und MBL behalten Vollzugriff.</p>
+      <div class="permission-tools" aria-label="Schnellauswahl">
+        <button id="fullPermissions" type="button">Alle Bot-Rechte</button>
+        <button id="selectVisiblePermissions" type="button">Ansicht auswählen</button>
+        <button id="clearPermissions" type="button">Alles auf Standard</button>
+      </div>
+      <p class="role-help">„Alle Bot-Rechte“ umfasst auch künftig ergänzte Serverrechte. Bei mehreren Rollen hat Verweigern Vorrang. @everyone gilt für alle Mitglieder. Die Rechteverwaltung bleibt Admins und MBL vorbehalten.</p>
       <div id="permissionGroups"></div>
       <p id="emptyPermissions" class="role-empty" hidden>Keine passenden Berechtigungen gefunden.</p>
     </div>

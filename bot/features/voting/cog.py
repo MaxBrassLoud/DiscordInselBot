@@ -368,7 +368,8 @@ class VotingCog(commands.Cog):
                 except discord.NotFound:
                     member = None
 
-            if not member or not member.guild_permissions.administrator:
+            from bot.utils.permissions import member_has_permission
+            if not member or not member_has_permission(member, "discord.abstimmung.link"):
                 await interaction.response.send_message(
                     "❌ Nur der Bot-Inhaber oder Server-Administratoren dürfen den Abstimmungs-Link versenden.",
                     ephemeral=True
