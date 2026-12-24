@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import datetime, timezone
 
@@ -540,6 +541,56 @@ class EditableMessagesCog(commands.Cog):
         name="nachricht",
         description="Erstelle und bearbeite Bot-Embeds",
     )
+
+    @message_group.command(name="liste", description="Liste bearbeitbare Nachrichten mit IDs und Modulen auf")
+    @app_commands.describe(seite="Seite der Nachrichtenliste")
+    async def list_messages(
+        self, interaction: discord.Interaction, seite: app_commands.Range[int, 1, 100000] = 1,
+    ) -> None:
+        if not interaction.guild:
+            await interaction.response.send_message("Der Befehl funktioniert nur auf einem Server.", ephemeral=True)
+            return
+        if not _can_manage_named_messages(interaction):
+            await interaction.response.send_message("Nur Mods, Devs und Admins dürfen das.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True)
+        page_size = 4
+        start = (seite - 1) * page_size
+
+        def load_page():
+            return (get_service_supabase().table("editable_messages")
+                    .select("id,channel_id,message_id,embed_data")
+                    .eq("guild_id", str(interaction.guild_id))
+                    .order("id").range(start, start + page_size).execute().data or [])
+
+        try:
+            rows = await asyncio.to_thread(load_page)
+            if not rows:
+                await interaction.followup.send("Keine bearbeitbaren Nachrichten auf dieser Seite.", ephemeral=True)
+                return
+            embed = discord.Embed(title="Bearbeitbare Nachrichten", color=discord.Color.blurple())
+            for row in rows[:page_size]:
+                data = row.get("embed_data") or {}
+                title = str(data.get("title") or "Ohne Titel")[:80]
+                segments = data.get("segments") or []
+                names = [str(segment.get("name") or "Ohne Namen")[:28]
+                         for segment in segments if isinstance(segment, dict)]
+                modules = ", ".join(names) or "Keine"
+                channel_id, message_id = str(row["channel_id"]), str(row["message_id"])
+                link = f"https://discord.com/channels/{interaction.guild_id}/{channel_id}/{message_id}"
+                embed.add_field(
+                    name=f"ID {row['id']} · {title}"[:256],
+                    value=f"[Nachricht öffnen]({link}) · <#{channel_id}>\nModule: {modules}",
+                    inline=False,
+                )
+            hint = f"Seite {seite} · Bearbeiten mit /nachricht bearbeiten"
+            if len(rows) > page_size:
+                hint += f" · Weiter mit /nachricht liste seite:{seite + 1}"
+            embed.set_footer(text=hint)
+            await interaction.followup.send(embed=embed, ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            logger.exception("Listing editable messages failed for guild %s", interaction.guild_id)
+            await interaction.followup.send("Die Nachrichtenliste konnte nicht geladen werden.", ephemeral=True)
 
     @message_group.command(name="neu", description="Erstelle ein später bearbeitbares Embed")
     async def create_message(self, interaction: discord.Interaction) -> None:

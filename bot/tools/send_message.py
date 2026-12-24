@@ -2,13 +2,38 @@ import tkinter as tk
 from tkinter import ttk, messagebox, scrolledtext
 import requests
 import threading
+import re
+
+
+def parse_delete_target(value, channel_id=""):
+    """Accept a message ID plus channel ID, or a Discord message link."""
+    value = value.strip()
+    link = re.fullmatch(
+        r"https://(?:www\.|ptb\.|canary\.)?discord(?:app)?\.com/channels/(?:[0-9]+|@me)/([0-9]+)/([0-9]+)/?",
+        value,
+    )
+    if link:
+        channel_id, value = link.groups()
+    if not re.fullmatch(r"[0-9]{1,20}", str(channel_id)) or not re.fullmatch(r"[0-9]{1,20}", value):
+        raise ValueError("Bitte Kanal-ID und Nachrichten-ID oder einen Discord-Nachrichtenlink eingeben.")
+    if not 0 < int(channel_id) < 2**64 or not 0 < int(value) < 2**64:
+        raise ValueError("Die IDs sind ungueltig.")
+    return str(channel_id), value
+
+
+def delete_discord_message(token, channel_id, message_id):
+    return requests.delete(
+        f"https://discord.com/api/v10/channels/{channel_id}/messages/{message_id}",
+        headers={"Authorization": f"Bot {token}"},
+        timeout=20,
+    )
 
 class DiscordEmbedSender:
     def __init__(self, root):
         self.root = root
         self.root.title("Discord Embed Sender – Kanal als ID oder Dropdown")
-        self.root.geometry("600x720")
-        self.root.resizable(False, False)
+        self.root.geometry("640x850")
+        self.root.minsize(580, 760)
 
         # Variablen
         self.token_var = tk.StringVar()
@@ -18,6 +43,8 @@ class DiscordEmbedSender:
         self.title_var = tk.StringVar()
         self.color_var = tk.StringVar(value="#00ff00")
         self.extra_text_var = tk.StringVar()
+        self.delete_channel_var = tk.StringVar()
+        self.delete_message_var = tk.StringVar()
 
         # Daten für Dropdowns
         self.guilds = {}
@@ -82,6 +109,15 @@ class DiscordEmbedSender:
         self.send_btn = tk.Button(self.root, text="Embed senden", command=self.send_embed_thread, bg="lightgreen")
         self.send_btn.pack(pady=15)
 
+        delete_frame = ttk.LabelFrame(self.root, text="Nachricht löschen")
+        delete_frame.pack(padx=10, pady=8, fill="x")
+        ttk.Label(delete_frame, text="Nachrichten-ID oder Discord-Nachrichtenlink").pack(anchor="w", padx=8, pady=(8, 2))
+        ttk.Entry(delete_frame, textvariable=self.delete_message_var).pack(fill="x", padx=8)
+        ttk.Label(delete_frame, text="Kanal-ID (bei Link automatisch erkannt)").pack(anchor="w", padx=8, pady=(6, 2))
+        ttk.Entry(delete_frame, textvariable=self.delete_channel_var).pack(fill="x", padx=8)
+        self.delete_btn = ttk.Button(delete_frame, text="Nachricht löschen", command=self.delete_message_thread)
+        self.delete_btn.pack(padx=8, pady=8, anchor="e")
+
         # Status Label
         self.status_label = tk.Label(self.root, text="Bereit", fg="blue")
         self.status_label.pack(pady=5)
@@ -90,6 +126,51 @@ class DiscordEmbedSender:
         self.guild_combo["values"] = []
         self.channel_combo["values"] = []
         self.role_combo["values"] = ["Keine Rolle"]
+
+    def delete_message_thread(self):
+        token = self.token_var.get().strip()
+        if not token:
+            messagebox.showerror("Fehler", "Bot-Token fehlt.")
+            return
+        channel_input = self.delete_channel_var.get().strip()
+        if not channel_input:
+            selected = self.channel_var.get().strip()
+            channel_input = self.channels.get(selected, selected)
+        try:
+            channel_id, message_id = parse_delete_target(self.delete_message_var.get(), channel_input)
+        except ValueError as exc:
+            messagebox.showerror("Fehler", str(exc))
+            return
+        if not messagebox.askyesno("Nachricht löschen", f"Nachricht {message_id} in Kanal {channel_id} endgültig löschen?"):
+            return
+        self.delete_btn.config(state="disabled")
+        self.status_label.config(text="Lösche Nachricht ...", fg="orange")
+        threading.Thread(target=self._delete_message, args=(token, channel_id, message_id), daemon=True).start()
+
+    def _delete_message(self, token, channel_id, message_id):
+        try:
+            response = delete_discord_message(token, channel_id, message_id)
+            if response.status_code == 204:
+                self.root.after(0, self._delete_finished, True, "Nachricht gelöscht.")
+            else:
+                errors = {
+                    401: "Bot-Token ungültig.",
+                    403: "Dem Bot fehlen die nötigen Rechte.",
+                    404: "Nachricht oder Kanal nicht gefunden.",
+                    429: "Discord begrenzt die Anfragen. Bitte später erneut versuchen.",
+                }
+                self.root.after(0, self._delete_finished, False,
+                                errors.get(response.status_code, f"Discord-Fehler {response.status_code}."))
+        except requests.RequestException:
+            self.root.after(0, self._delete_finished, False, "Verbindung zu Discord fehlgeschlagen.")
+
+    def _delete_finished(self, success, message):
+        self.delete_btn.config(state="normal")
+        self.status_label.config(text=message, fg="green" if success else "red")
+        if success:
+            self.delete_message_var.set("")
+        else:
+            messagebox.showerror("Löschen fehlgeschlagen", message)
 
     def load_guilds_thread(self):
         token = self.token_var.get().strip()
