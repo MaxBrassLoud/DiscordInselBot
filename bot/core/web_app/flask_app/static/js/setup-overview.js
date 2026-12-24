@@ -3,6 +3,7 @@ const groups = document.getElementById('featureGroups');
 const notice = document.getElementById('directoryNotice');
 const refresh = document.getElementById('refreshServers');
 let revision = 0;
+let availableServers = [];
 
 async function selectServer() {
   const request = ++revision;
@@ -15,10 +16,15 @@ async function selectServer() {
   notice.textContent = id ? '' : 'Wähle einen Server aus der Liste.';
   if (!id) return;
   const entries = groups.querySelectorAll('[data-feature]');
+  const allowed = new Set(availableServers.find(server => String(server.server_id) === id)?.features || []);
   for (const entry of entries) {
+    entry.hidden = !allowed.has(entry.dataset.feature);
     entry.search = new URLSearchParams({server_id: id});
     entry.querySelector('[data-status]').textContent = 'Status wird geladen …';
   }
+  groups.querySelectorAll('section').forEach(section => {
+    section.hidden = ![...section.querySelectorAll('[data-feature]')].some(entry => !entry.hidden);
+  });
   let statuses = {};
   try {
     const response = await fetch('/api/setup/status/' + encodeURIComponent(id));
@@ -39,12 +45,13 @@ async function loadServers(refreshRoles = false) {
   notice.textContent = 'Server werden geladen …';
   try {
     if (refreshRoles) {
-      const refreshed = await fetch('/api/debug/refresh_roles');
+      const refreshed = await fetch('/api/setup/refresh-roles', {method: 'POST'});
       if (!refreshed.ok) throw new Error();
     }
     const response = await fetch('/api/setup/servers');
     if (!response.ok) throw new Error();
     const {servers: list} = await response.json();
+    availableServers = list;
     servers.replaceChildren(new Option('Server auswählen …', ''));
     for (const server of list) servers.add(new Option(server.name, server.server_id));
     if (!list.length) {

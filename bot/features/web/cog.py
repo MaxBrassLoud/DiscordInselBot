@@ -207,6 +207,23 @@ class WebCog(commands.Cog):
         description="Web System"
     )
 
+    @web.command(name="berechtigungen", description="Öffne die Rollenrechte im Dashboard")
+    @app_commands.guild_only()
+    async def role_permissions(self, interaction: discord.Interaction):
+        if not has_admin_rights(interaction):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return
+        base_url = os.getenv("WEB_BASE_URL", "").rstrip("/")
+        if not base_url.startswith(("http://", "https://")):
+            await interaction.response.send_message("Die Dashboard-URL ist nicht konfiguriert.", ephemeral=True)
+            return
+        view = discord.ui.View()
+        view.add_item(discord.ui.Button(
+            label="Rollenrechte öffnen",
+            url=f"{base_url}/dashboard/setup/role-permissions?server_id={interaction.guild_id}",
+        ))
+        await interaction.response.send_message("Bot-Berechtigungen für diesen Server", view=view, ephemeral=True)
+
     @app_commands.command(name="setup", description="Öffne die Einrichtung für diesen Server")
     @app_commands.guild_only()
     async def server_setup(self, interaction: discord.Interaction):

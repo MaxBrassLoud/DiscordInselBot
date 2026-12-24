@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from bot.core.settings import get_settings, upsert_settings
 from bot.core.supabase_client import get_supabase
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 from .helpers import build_event_embed
 from bot.core.guild_time import parse_stored_time
@@ -16,6 +16,8 @@ logger = get_logger("events")
 
 
 async def has_event_rights(interaction: discord.Interaction, bot: discord.Client) -> bool:
+    if has_command_rights(interaction):
+        return True
     if str(interaction.user.id) == str(os.getenv("MBL")):
         return True
     if interaction.user.guild_permissions.administrator:
@@ -104,7 +106,7 @@ class EventsCog(commands.Cog):
 
     @event.command(name="setup", description="Konfiguriere das Event-System")
     async def setup_event(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Nur Admins.", ephemeral=True)
             return
         current = await get_settings(str(interaction.guild_id))

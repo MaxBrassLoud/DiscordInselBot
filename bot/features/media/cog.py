@@ -10,7 +10,7 @@ import zipfile
 from urllib.parse import unquote, urlsplit
 
 from bot.core.settings import get_settings, upsert_settings
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 from .download import read_embed_media
 from .forwarder import (
@@ -133,7 +133,7 @@ class MediaCog(commands.Cog):
     )
     @media.command(name="setup_media", description="Konfiguriere die Medien-Weiterleitung")
     async def setup_media(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         current_config = await get_settings(str(interaction.guild_id))
@@ -151,7 +151,7 @@ class MediaCog(commands.Cog):
                 "❌ Dieser Befehl funktioniert nur auf einem Server.", ephemeral=True
             )
             return
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

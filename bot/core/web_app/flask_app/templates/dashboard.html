@@ -536,6 +536,7 @@ async function previewModerationPerson(targetId, targetName, row) {
       <div class="split-detail-body"><p class="split-record-type">Personenakte · ${escHtml(targetId)}</p><h2>${escHtml(targetName || targetId)}</h2>
       <form class="mod-note-form" onsubmit="submitModerationNote(event, '${escHtml(targetId)}', decodeURIComponent('${encodeURIComponent(targetName || targetId)}'))"><label for="moderationNote">Interne Notiz hinzufügen</label><textarea id="moderationNote" name="reason" maxlength="2000" required placeholder="Notiz zum Moderationsverlauf …"></textarea><button class="button button-primary" type="submit">Notiz speichern</button><p class="mod-note-feedback" id="moderationNoteFeedback" aria-live="polite"></p></form>
       <div class="mod-timeline">${timeline || '<p class="split-no-description">Noch keine Einträge.</p>'}</div></div>`;
+    if (!data.can_add_note) detail.querySelector('.mod-note-form')?.remove();
   } catch (error) {
     detail.innerHTML = `<div class="split-empty"><strong>Verlauf nicht verfügbar</strong><p>${escHtml(error.message)}</p><button class="split-back" type="button" onclick="closePreview()">Zurück zur Liste</button></div>`;
   }

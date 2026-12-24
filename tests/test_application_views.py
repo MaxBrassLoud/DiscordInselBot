@@ -21,17 +21,7 @@ from unittest import mock
 import discord
 
 # Datenbank-/Discord-Integration wird nicht benötigt.
-supabase_client = types.ModuleType("bot.core.supabase_client")
-supabase_client.get_supabase = lambda: None
-sys.modules["bot.core.supabase_client"] = supabase_client
-
-logger_module = types.ModuleType("bot.utils.logger")
-logger_module.get_logger = lambda _name: __import__("logging").getLogger(_name)
-sys.modules["bot.utils.logger"] = logger_module
-
-permissions_module = types.ModuleType("bot.utils.permissions")
-permissions_module.has_admin_rights = lambda _interaction: True
-sys.modules["bot.utils.permissions"] = permissions_module
+import bot.core.supabase_client as supabase_client
 
 from bot.features.applications import cog as app_cog
 from bot.features.applications import views as app_views
@@ -210,8 +200,9 @@ class RestoreChannelViewsTests(unittest.IsolatedAsyncioTestCase):
         # collection.  This cog imports its client lazily, so restore this
         # module's double for every test instead of depending on collection
         # order.
-        sys.modules["bot.core.supabase_client"] = supabase_client
-        supabase_client.get_supabase = lambda: self.fake_sb
+        patcher = mock.patch.object(supabase_client, "get_supabase", return_value=self.fake_sb)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app_views._CFG_CACHE.clear()
         self.bot = _FakeBot()
         self.cog = app_cog.ApplicationsCog(self.bot)

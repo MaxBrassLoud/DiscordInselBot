@@ -4,7 +4,7 @@ from discord.ext import commands
 from discord import app_commands
 
 from bot.core.settings import get_settings, upsert_settings
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 
 logger = get_logger("welcomer")
@@ -139,7 +139,7 @@ class WelcomerCog(commands.Cog):
 
     @welcomer.command(name="setup", description="Konfiguriere Willkommens- und Abschiedsnachrichten")
     async def setup_welcomer(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         current = await get_settings(str(interaction.guild_id))

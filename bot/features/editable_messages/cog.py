@@ -27,10 +27,13 @@ EMBED_COLORS = {
 }
 
 
-def _can_manage_named_messages(interaction: discord.Interaction) -> bool:
+def _can_manage_named_messages(interaction: discord.Interaction, permission=None) -> bool:
+    from bot.utils.permissions import has_command_rights
     user = interaction.user
     if not isinstance(user, discord.Member):
         return False
+    if has_command_rights(interaction, permission):
+        return True
     if user.guild_permissions.administrator or user.guild_permissions.manage_messages:
         return True
     if str(user.id) == str(os.getenv("MBL")):
@@ -421,7 +424,8 @@ class EmbedMessageEditor(discord.ui.View):
         if not interaction.guild or interaction.guild_id != self.guild_id:
             await interaction.response.send_message("❌ Diese Nachricht gehört zu einem anderen Server.", ephemeral=True)
             return
-        if not _can_manage_named_messages(interaction):
+        permission = "discord.nachricht.bearbeiten" if self.record_id is not None else "discord.nachricht.neu"
+        if not _can_manage_named_messages(interaction, permission):
             await interaction.response.send_message("❌ Nur Mods, Devs und Admins dürfen das.", ephemeral=True)
             return
         if not self.channel_id:

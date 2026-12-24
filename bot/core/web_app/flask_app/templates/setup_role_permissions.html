@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bot-Berechtigungen · Insel Bot</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/role-permissions.css') }}">
+</head>
+<body class="role-editor-body">
+<main class="role-editor" id="rolePermissions" data-guild="{{ server_id }}" data-csrf="{{ csrf_token }}">
+  <aside class="role-sidebar" aria-label="Discord-Rollen">
+    <a class="role-back" href="{{ url_for('setup_overview', server_id=server_id) }}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      Zurück zur Konfiguration
+    </a>
+    <div class="role-sidebar-heading">Discord-Rollen</div>
+    <p class="role-sidebar-hint">Wähle eine Rolle zum Bearbeiten.</p>
+    <nav id="roleList" class="role-list" aria-label="Rolle auswählen"></nav>
+    <label class="role-mobile-select">Discord-Rolle <select id="roleSelect" disabled></select></label>
+  </aside>
+  <section class="role-main" aria-label="Rollen bearbeiten">
+    <header class="role-header">
+      <div>
+        <p class="role-eyebrow">Insel Bot · Berechtigungen</p>
+        <h1 id="roleTitle">Rolle bearbeiten</h1>
+      </div>
+      <div class="role-header-actions">
+        <button type="button" class="role-icon-button" data-theme-toggle aria-label="Design wechseln" title="Design wechseln">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>
+        </button>
+        <a class="role-icon-button" href="{{ url_for('setup_overview', server_id=server_id) }}" aria-label="Editor schließen" title="Schließen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </a>
+      </div>
+    </header>
+    <div class="role-tabs" aria-label="Berechtigungsbereich">
+      <button type="button" data-scope="web" aria-pressed="true">Web</button>
+      <button type="button" data-scope="discord" aria-pressed="false">Discord</button>
+      <button type="button" data-scope="all" aria-pressed="false">Alle</button>
+    </div>
+    <div class="role-content">
+      <label class="role-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>
+        <input id="permissionSearch" type="search" placeholder="Berechtigungen suchen" aria-label="Berechtigungen suchen">
+      </label>
+      <p class="role-help">Admins und MBL haben Vollzugriff. Rechte mehrerer Rollen werden zusammengeführt. Rechte für @everyone gelten für alle Mitglieder.</p>
+      <div id="permissionGroups"></div>
+      <p id="emptyPermissions" class="role-empty" hidden>Keine passenden Berechtigungen gefunden.</p>
+    </div>
+    <footer class="role-footer">
+      <div id="roleStatus" role="status" aria-live="polite">Berechtigungen werden geladen …</div>
+      <div class="role-actions">
+        <button id="reloadPermissions" type="button">Neu laden</button>
+        <button id="resetPermissions" type="button" disabled>Zurücksetzen</button>
+        <button id="savePermissions" type="button" disabled>Speichern</button>
+      </div>
+    </footer>
+  </section>
+</main>
+<script src="{{ url_for('static', filename='js/role-permissions.js') }}" defer></script>
+</body>
+</html>

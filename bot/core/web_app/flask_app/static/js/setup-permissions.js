@@ -27,6 +27,10 @@
   const roleLine = panel.querySelector('.setup-permissions-roles');
   const chips = panel.querySelector('.setup-permissions-chips');
   const retry = panel.querySelector('button');
+  const accessLine = document.createElement('p');
+  accessLine.className = 'setup-permissions-note';
+  accessLine.setAttribute('role', 'status');
+  panel.append(accessLine);
   let sequence = 0;
   async function check() {
     const current = ++sequence;
@@ -37,6 +41,13 @@
       roleLine.textContent = 'Wähle zuerst einen Server.';
       return;
     }
+    const feature = panel.dataset.feature.replaceAll('_', '-');
+    try {
+      const access = await fetch('/api/setup/access/' + encodeURIComponent(id) + '/' + encodeURIComponent(feature));
+      if (current !== sequence) return;
+      accessLine.textContent = access.ok && !(await access.json()).can_edit
+        ? 'Du hast für diese Einrichtung nur Leserechte.' : '';
+    } catch { accessLine.textContent = ''; }
     roleLine.textContent = 'Bot-Rollen werden geprüft …';
     try {
       const response = await fetch('/api/setup/permissions/' + encodeURIComponent(id), {signal:AbortSignal.timeout(20000)});

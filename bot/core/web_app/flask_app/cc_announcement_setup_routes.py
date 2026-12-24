@@ -7,9 +7,12 @@ import re
 from flask import jsonify, render_template, request, session
 
 
-def register_cc_announcement_setup_routes(app, login_required, is_mbl, cached_guild, guild_icon_url):
+def register_cc_announcement_setup_routes(app, login_required, is_mbl, cached_guild, guild_icon_url, bot_get):
     def has_access(user: dict, server_id: str) -> bool:
-        return bool(is_mbl(user) or server_id in (user.get("server_roles") or {}))
+        from .ticket_setup_routes import _discord_admin_on_server
+        from .role_access import setup_allowed
+        admin = lambda u, sid: _discord_admin_on_server(u, sid, bot_get, cached_guild, is_mbl)
+        return setup_allowed(user, server_id, "cc-announcements", admin, bot_get)
 
     @app.route("/dashboard/setup/cc-announcements")
     @login_required
@@ -28,7 +31,7 @@ def register_cc_announcement_setup_routes(app, login_required, is_mbl, cached_gu
         if not has_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             row = (get_supabase().table("cc_announcement_config").select("*")
                    .eq("server_id", server_id).limit(1).execute())
             guild = cached_guild(server_id)
@@ -81,7 +84,7 @@ def register_cc_announcement_setup_routes(app, login_required, is_mbl, cached_gu
             "survival_update_keywords": str(body.get("survival_update_keywords") or "")[:4000],
         }
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             get_supabase().table("cc_announcement_config").upsert(data, on_conflict="server_id").execute()
             return jsonify({"ok": True})
         except Exception as exc:

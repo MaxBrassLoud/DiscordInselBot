@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 logger = get_logger("voice")
 
@@ -1808,7 +1808,7 @@ class VoiceCog(commands.Cog):
 
     @voice.command(name="setup", description="Richte den automatischen Voice Channel Creator ein")
     async def voice_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         view = VoiceSetupView(guild_id=interaction.guild_id, bot=self.bot)

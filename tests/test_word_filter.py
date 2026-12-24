@@ -17,14 +17,6 @@ except Exception:  # pragma: no cover
     pass
 
 # Datenbank-Integration wird nicht gebraucht.
-supabase_client = types.ModuleType("bot.core.supabase_client")
-supabase_client.get_supabase = lambda: None
-sys.modules["bot.core.supabase_client"] = supabase_client
-
-logger_module = types.ModuleType("bot.utils.logger")
-logger_module.get_logger = lambda _name: __import__("logging").getLogger(_name)
-sys.modules["bot.utils.logger"] = logger_module
-
 from bot.features.moderation.raid.matcher import (
     build_matcher,
     reduce_text,

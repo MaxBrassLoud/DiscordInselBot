@@ -3,7 +3,7 @@ from discord.ext import commands
 from discord import app_commands
 
 from bot.core.supabase_client import get_supabase
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_admin_rights, has_command_rights
 from bot.utils.logger import get_logger
 from bot.features.media.forwarder import IMAGE_EXTENSIONS
 from bot.features.media.storage import store_discord_image
@@ -301,7 +301,7 @@ class TicketsCog(commands.Cog):
             module = {"name": ticket["module"], "staff_role_ids": []}
 
         # Berechtigung prüfen
-        is_staff = interaction.user.guild_permissions.administrator or \
+        is_staff = has_command_rights(interaction) or \
             any(str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles)
         if not is_staff:
             await interaction.followup.send("❌ Nur Staff kann Mitglieder hinzufügen.", ephemeral=True)
@@ -407,7 +407,7 @@ class TicketsCog(commands.Cog):
         if not module:
             module = {"name": ticket["module"], "staff_role_ids": []}
 
-        is_staff = interaction.user.guild_permissions.administrator or \
+        is_staff = has_command_rights(interaction) or \
             any(str(r.id) in module.get("staff_role_ids", []) for r in interaction.user.roles)
         if not is_staff:
             await interaction.followup.send("❌ Nur Staff kann Mitglieder entfernen.", ephemeral=True)
@@ -522,7 +522,7 @@ class TicketsCog(commands.Cog):
 
         staff_role_ids = set(module.get("staff_role_ids", []))
         user_role_ids  = {str(r.id) for r in interaction.user.roles}
-        is_admin       = interaction.user.guild_permissions.administrator
+        is_admin       = has_command_rights(interaction)
 
         if not is_admin and not (staff_role_ids & user_role_ids):
             await interaction.response.send_message(
@@ -546,7 +546,7 @@ class TicketsCog(commands.Cog):
             supabase      = get_supabase()
             server_id     = str(interaction.guild_id)
             user_role_ids = {str(r.id) for r in interaction.user.roles}
-            is_admin      = interaction.user.guild_permissions.administrator
+            is_admin      = has_command_rights(interaction, "discord.ticket.open")
 
             mods = (
                 supabase.table("ticket_modules")
@@ -587,7 +587,7 @@ class TicketsCog(commands.Cog):
 
     @ticket.command(name="info", description="Zeigt Informationen über das Ticket-System")
     async def ticket_info(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)

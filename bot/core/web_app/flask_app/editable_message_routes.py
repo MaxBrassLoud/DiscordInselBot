@@ -16,7 +16,9 @@ from bot.features.editable_messages.content import build_message
 def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_get, cached_guild):
     def can_access(user, guild_id):
         from .ticket_setup_routes import _discord_admin_on_server
-        return _discord_admin_on_server(user, guild_id, bot_get, cached_guild, is_mbl)
+        from .role_access import setup_allowed
+        admin = lambda u, sid: _discord_admin_on_server(u, sid, bot_get, cached_guild, is_mbl)
+        return setup_allowed(user, guild_id, "editable-messages", admin, bot_get)
 
     @app.route("/dashboard/setup/editable-messages")
     @login_required

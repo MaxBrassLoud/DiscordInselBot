@@ -31,7 +31,7 @@ import requests
 from supabase import ClientOptions, create_client
 from flask import (
     Flask, render_template, redirect, url_for,
-    request, session, jsonify, g, send_from_directory,
+    request, session, jsonify, g, send_from_directory, has_request_context,
 )
 from bot.core.supabase_client import (
     bind_user_access_token,
@@ -1048,6 +1048,57 @@ def _get_user_roles_for_server(user: dict, server_id: str) -> set[str]:
 def _is_mbl(user: dict) -> bool:
     return bool(MBL_ID and str(user.get("id", "")) == MBL_ID)
 
+
+def _dashboard_admin(user: dict, server_id: str) -> bool:
+    if not server_id:
+        return False
+    key = (str(user.get("id") or ""), str(server_id))
+    cache = None
+    if has_request_context():
+        cache = g.setdefault("dashboard_admin_checks", {})
+        if key in cache:
+            return cache[key]
+    from .ticket_setup_routes import _discord_admin_on_server
+    result = bool(_discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl))
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def _web_permission(user: dict, server_id: str, permission: str) -> bool:
+    from bot.core.role_permissions import role_grants
+    if _is_mbl(user):
+        return True
+    if not server_id or server_id not in (user.get("server_roles") or {}):
+        return False
+    return role_grants(server_id, _get_user_roles_for_server(user, server_id), "web." + permission)
+
+
+def _can_add_moderation_note(user: dict, server_id: str) -> bool:
+    if _dashboard_admin(user, server_id) or _web_permission(user, server_id, "moderation.notes"):
+        return True
+    roles = _get_user_roles_for_server(user, server_id)
+    return bool(roles & (set(_load_ticket_server_perms(server_id)["web_admin_role_ids"])
+                         | set(_load_app_server_perms(server_id)["web_admin_role_ids"])))
+
+
+def _dashboard_client(user: dict, server_id: str):
+    """Use backend reads for delegated operations after application-level checks.
+
+    The existing RLS rank is deliberately not elevated for a narrow grant.
+    Callers must still scope every query to the server and check row visibility.
+    """
+    permissions = ("tickets.view", "tickets.manage", "applications.view",
+                   "applications.manage", "moderation.view", "moderation.notes")
+    if _dashboard_admin(user, server_id) or any(_web_permission(user, server_id, p) for p in permissions):
+        return get_service_supabase()
+    return None
+
+
+def dashboard_sb(table: str, server_id: str):
+    client = _dashboard_client(session["user"], server_id)
+    return client.table(table) if client is not None else sb(table)
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Login-Ablauf
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1095,6 +1146,15 @@ def _user_has_dashboard_access(uid: str, server_roles: dict[str, list[str]]) -> 
 
     for sid, roles in server_roles.items():
         role_set = {str(r) for r in roles}
+        if _dashboard_admin({"id": uid}, sid):
+            return True
+        try:
+            from bot.core.role_permissions import load_role_permissions
+            grants = load_role_permissions(sid)
+            if any(grants.get(r) for r in role_set | {sid}):
+                return True
+        except Exception:
+            pass
         if not role_set:
             continue
 
@@ -1144,7 +1204,7 @@ def _user_has_dashboard_access(uid: str, server_roles: dict[str, list[str]]) -> 
 # ══════════════════════════════════════════════════════════════════════════════
 
 def can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
-    if _is_mbl(user):
+    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "tickets.view") or _web_permission(user, server_id, "tickets.manage"):
         return True
 
     roles = _get_user_roles_for_server(user, server_id)
@@ -1172,7 +1232,7 @@ def can_see_ticket(user: dict, ticket: dict, server_id: str) -> bool:
 
 
 def can_see_application(user: dict, app: dict, server_id: str) -> bool:
-    if _is_mbl(user):
+    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "applications.view") or _web_permission(user, server_id, "applications.manage"):
         return True
 
     roles = _get_user_roles_for_server(user, server_id)
@@ -1196,7 +1256,9 @@ def can_see_application(user: dict, app: dict, server_id: str) -> bool:
 
 def can_see_moderation(user: dict, server_id: str) -> bool:
     """Moderations- und Auditdaten sind ausschließlich für Web-Admins sichtbar."""
-    if _is_mbl(user):
+    if (_is_mbl(user) or _dashboard_admin(user, server_id)
+            or _web_permission(user, server_id, "moderation.view")
+            or _web_permission(user, server_id, "moderation.notes")):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
@@ -1207,7 +1269,7 @@ def can_see_moderation(user: dict, server_id: str) -> bool:
 
 
 def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
-    if _is_mbl(user):
+    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "tickets.manage"):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
@@ -1220,7 +1282,7 @@ def can_manage_ticket(user: dict, ticket: dict, server_id: str) -> bool:
 
 
 def can_manage_application(user: dict, server_id: str) -> bool:
-    if _is_mbl(user):
+    if _is_mbl(user) or _dashboard_admin(user, server_id) or _web_permission(user, server_id, "applications.manage"):
         return True
     roles = _get_user_roles_for_server(user, server_id)
     perms = _load_app_server_perms(server_id)
@@ -1249,6 +1311,8 @@ def _dashboard_access_rank(user: dict, server_id: str) -> int:
     """Mirror Discord-role access into the compact RLS access directory."""
     if _is_mbl(user):
         return 3
+    if _dashboard_admin(user, server_id):
+        return 2
     roles = _get_user_roles_for_server(user, server_id)
     if not roles:
         return 0
@@ -1704,6 +1768,7 @@ def api_dashboard_overview():
     ticket and application endpoints.  The overview is a convenience view,
     never a broader authorization surface.
     """
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or _first_accessible_server(user)
 
@@ -1876,6 +1941,24 @@ def api_guild():
         ),
     })
 
+
+@app.route("/api/setup/refresh-roles", methods=["POST"])
+@login_required
+def api_refresh_own_setup_roles():
+    """Refresh only the signed-in user's Discord memberships."""
+    user = session["user"]
+    uid = str(user.get("id") or "")
+    if not uid.isdigit():
+        return jsonify({"error": "Ungültige Sitzung."}), 401
+    with _cache_lock:
+        for sid in (user.get("server_roles") or {}):
+            _member_cache.pop(f"{sid}:{uid}", None)
+            _discord_response_cache.pop(f"/guilds/{sid}/members/{uid}", None)
+    roles = _build_server_roles(uid)
+    session["user"] = {**user, "server_roles": roles, "_roles_loaded_at": time.time()}
+    _sync_dashboard_server_access(session["user"])
+    return jsonify({"ok": True})
+
 # ══════════════════════════════════════════════════════════════════════════════
 # API: /api/tickets
 # ══════════════════════════════════════════════════════════════════════════════
@@ -1883,6 +1966,7 @@ def api_guild():
 @app.route("/api/tickets")
 @login_required
 def api_tickets():
+    sb = lambda table: dashboard_sb(table, server_id)
     user      = session["user"]
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     status_f  = request.args.get("status", "")
@@ -1950,10 +2034,10 @@ def api_tickets():
     out     = []
     modules = set()
     for t in rows:
-        if t.get("module"):
-            modules.add(t["module"])
         if not can_see_ticket(user, t, server_id):
             continue
+        if t.get("module"):
+            modules.add(t["module"])
         tid = t.get("ticket_id")
         out.append({
             "ticket_id":     tid,
@@ -1976,6 +2060,7 @@ def api_tickets():
 @app.route("/api/tickets/search")
 @login_required
 def api_tickets_search():
+    sb = lambda table: dashboard_sb(table, server_id)
     user      = session["user"]
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     q_str     = request.args.get("q", "").strip()
@@ -2057,7 +2142,8 @@ def api_ticket_detail(ticket_id):
     if not server_id:
         return jsonify({"error": "server_id fehlt"}), 400
 
-    ticket = load_ticket(server_id, ticket_id)
+    client = _dashboard_client(user, server_id)
+    ticket = load_ticket(server_id, ticket_id, client=client)
     if not ticket:
         return jsonify({"error": "Ticket nicht gefunden"}), 404
 
@@ -2065,7 +2151,7 @@ def api_ticket_detail(ticket_id):
         return jsonify({"error": "Kein Zugriff auf dieses Ticket"}), 403
 
     messages = []
-    for m in load_messages(server_id, ticket_id):
+    for m in load_messages(server_id, ticket_id, client=client):
         messages.append({
             "id": m.get("id"),
             "discord_message_id": m.get("discord_message_id"),
@@ -2087,7 +2173,7 @@ def api_ticket_detail(ticket_id):
         })
 
     try:
-        participants_raw = load_participants(server_id, ticket_id)
+        participants_raw = load_participants(server_id, ticket_id, client=client)
         participants = [
             {
                 "user_id": p.get("user_id", ""),
@@ -2151,6 +2237,7 @@ def _run_bot_action(bot, coroutine, timeout: int = 90):
 @app.route("/api/tickets/<int:ticket_id>/actions", methods=["POST"])
 @login_required
 def api_ticket_action(ticket_id: int):
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or ""
     if not server_id:
@@ -2214,6 +2301,7 @@ def api_ticket_action(ticket_id: int):
 @app.route("/api/moderation")
 @login_required
 def api_moderation():
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or ""
     action_f = request.args.get("action", "").strip()
@@ -2252,6 +2340,7 @@ def api_moderation():
 @app.route("/api/moderation/<int:log_id>")
 @login_required
 def api_moderation_detail(log_id: int):
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or ""
     if not server_id or not can_see_moderation(user, server_id):
@@ -2270,6 +2359,7 @@ def api_moderation_detail(log_id: int):
 @app.route("/api/moderation/person/<target_id>", methods=["GET", "POST"])
 @login_required
 def api_moderation_person(target_id: str):
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or ""
     if not server_id or not can_see_moderation(user, server_id):
@@ -2278,6 +2368,8 @@ def api_moderation_person(target_id: str):
         return jsonify({"error": "Ungültige Nutzer-ID."}), 400
 
     if request.method == "POST":
+        if not _can_add_moderation_note(user, server_id):
+            return jsonify({"error": "Keine Berechtigung für Moderationsnotizen."}), 403
         payload = request.get_json(silent=True) or {}
         reason = str(payload.get("reason") or "").strip()
         target_name = str(payload.get("target_name") or "").strip()[:100]
@@ -2312,7 +2404,7 @@ def api_moderation_person(target_id: str):
     except Exception as exc:
         log.error("[api_moderation_person] Verlauf konnte nicht geladen werden: %s", exc)
         return jsonify({"error": "Moderationsverlauf konnte nicht geladen werden."}), 503
-    return jsonify({"logs": rows})
+    return jsonify({"logs": rows, "can_add_note": _can_add_moderation_note(user, server_id)})
 
 
 @app.route("/api/dashboard/health")
@@ -2400,6 +2492,7 @@ def api_dashboard_health():
 @app.route("/api/applications")
 @login_required
 def api_applications():
+    sb = lambda table: dashboard_sb(table, server_id)
     user      = session["user"]
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     status_f  = request.args.get("status", "")
@@ -2481,6 +2574,7 @@ def api_applications():
 @app.route("/api/applications/search")
 @login_required
 def api_applications_search():
+    sb = lambda table: dashboard_sb(table, server_id)
     user      = session["user"]
     server_id = request.args.get("server_id") or _first_accessible_server(user)
     q_str     = request.args.get("q", "").strip()
@@ -2562,7 +2656,8 @@ def api_application_detail(app_id):
     if not server_id:
         return jsonify({"error": "server_id fehlt"}), 400
 
-    app_data = load_application(server_id, app_id)
+    client = _dashboard_client(user, server_id)
+    app_data = load_application(server_id, app_id, client=client)
     if not app_data:
         return jsonify({"error": "Bewerbung nicht gefunden"}), 404
 
@@ -2570,7 +2665,7 @@ def api_application_detail(app_id):
         return jsonify({"error": "Kein Zugriff auf diese Bewerbung"}), 403
 
     messages = []
-    for m in load_app_messages(server_id, app_id):
+    for m in load_app_messages(server_id, app_id, client=client):
         messages.append({
             "id": m.get("id"),
             "discord_message_id": m.get("discord_message_id"),
@@ -2592,7 +2687,7 @@ def api_application_detail(app_id):
         })
 
     try:
-        participants_raw = load_app_participants(server_id, app_id)
+        participants_raw = load_app_participants(server_id, app_id, client=client)
         participants = [
             {
                 "user_id": p.get("user_id", ""),
@@ -2638,6 +2733,7 @@ def api_application_detail(app_id):
 @app.route("/api/applications/<int:app_id>/actions", methods=["POST"])
 @login_required
 def api_application_action(app_id: int):
+    sb = lambda table: dashboard_sb(table, server_id)
     user = session["user"]
     server_id = request.args.get("server_id") or ""
     if not server_id:
@@ -3161,7 +3257,7 @@ register_ticket_setup_routes(
 
 from .cc_announcement_setup_routes import register_cc_announcement_setup_routes
 register_cc_announcement_setup_routes(
-    app, login_required, _is_mbl, _cached_guild, _guild_icon_url,
+    app, login_required, _is_mbl, _cached_guild, _guild_icon_url, _bot_get,
 )
 
 from .application_setup_routes import register_application_setup_routes
@@ -3205,3 +3301,6 @@ register_wrapped_routes(
 
 from .editable_message_routes import register_editable_message_routes
 register_editable_message_routes(app, login_required, _is_mbl, get_bot_instance, _bot_get, _cached_guild)
+
+from .role_permission_routes import register_role_permission_routes
+register_role_permission_routes(app, login_required, _is_mbl, _bot_get, _cached_guild)

@@ -29,9 +29,10 @@ DISCORD_API = "https://discord.com/api/v10"
 def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_access(user: dict, server_id: str) -> bool:
-        if _is_mbl(user):
-            return True
-        return server_id in (user.get("server_roles") or {})
+        from .ticket_setup_routes import _discord_admin_on_server
+        from .role_access import setup_allowed
+        admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+        return setup_allowed(user, server_id, "voice", admin, _bot_get)
 
     # ── GET /dashboard/setup/voice ────────────────────────────────────────────
     @app.route("/dashboard/setup/voice")
@@ -49,7 +50,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
         if not _check_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             row = sb.table("voice_creator_config").select("*").eq("server_id", server_id).execute()
             config = row.data[0] if row.data else None
@@ -80,7 +81,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             return jsonify({"error": "Bot-Token nicht konfiguriert"}), 500
 
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
 
@@ -210,7 +211,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             return jsonify({"error": "Kein Zugriff"}), 403
 
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
 
             headers = {"Authorization": f"Bot {BOT_TOKEN}", "Content-Type": "application/json"}
@@ -259,7 +260,14 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
     def api_voice_permissions(server_id):
         """Prüft ob der Bot die nötigen Berechtigungen auf dem Server hat."""
         user = session["user"]
-        if not _check_access(user, server_id):
+        if request.path.startswith("/api/setup/permissions/"):
+            from .ticket_setup_routes import _discord_admin_on_server
+            from .role_access import shared_setup_access
+            admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+            allowed = shared_setup_access(user, server_id, admin, _bot_get)
+        else:
+            allowed = _check_access(user, server_id)
+        if not allowed:
             return jsonify({"error": "Kein Zugriff"}), 403
 
         try:
@@ -332,7 +340,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             return jsonify({"error": "Kein Zugriff"}), 403
 
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             vcs = sb.table("voice_channels").select("*").eq("server_id", server_id).execute().data or []
 

@@ -93,8 +93,8 @@ def save_application(server_id: str, app_id: int, data: dict):
         supabase.table("applications").insert(row).execute()
 
 
-def load_application(server_id: str, app_id: int) -> dict | None:
-    supabase = get_supabase()
+def load_application(server_id: str, app_id: int, *, client=None) -> dict | None:
+    supabase = client or get_supabase()
     result = (
         supabase.table("applications")
         .select("*")
@@ -118,9 +118,9 @@ def update_application(server_id: str, app_id: int, fields: dict):
 # Message helpers (extended)
 # ══════════════════════════════════════════════════════════════════════════════
 
-def load_app_messages(server_id: str, app_id: int) -> list[dict]:
+def load_app_messages(server_id: str, app_id: int, *, client=None) -> list[dict]:
     """Load all messages for an application, ordered by timestamp."""
-    supabase = get_supabase()
+    supabase = client or get_supabase()
     result = (
         supabase.table("application_messages")
         .select("*")
@@ -266,8 +266,8 @@ def _upsert_app_participant(
         logger.warning(f"[_upsert_app_participant] {e}")
 
 
-def load_app_participants(server_id: str, app_id: int) -> list[dict]:
-    supabase = get_supabase()
+def load_app_participants(server_id: str, app_id: int, *, client=None) -> list[dict]:
+    supabase = client or get_supabase()
     try:
         result = supabase.table("application_participants")\
             .select("*")\

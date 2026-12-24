@@ -41,3 +41,4 @@ a.feature-entry:hover { border-color: var(--primary); background: var(--bg-hover
 .role-access label { display: block; padding-block: .3rem; overflow-wrap: anywhere; }
 .setup-editor dialog.modal-box { margin: auto; width: min(94vw, 35rem); color: var(--text); }
 .setup-editor dialog::backdrop { background: rgb(0 0 0 / .55); }
+[hidden] { display: none !important; }

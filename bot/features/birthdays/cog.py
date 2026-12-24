@@ -464,7 +464,8 @@ class BirthdaysCog(commands.Cog):
     @geburtstag.command(name="setup", description="[Admin] Lege den Kanal für Geburtstagsnachrichten fest")
     @app_commands.describe(kanal="Der Kanal in dem Geburtstagswünsche gepostet werden")
     async def cmd_setup(self, interaction: discord.Interaction, kanal: discord.TextChannel):
-        if not interaction.user.guild_permissions.administrator:
+        from bot.utils.permissions import has_command_rights
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

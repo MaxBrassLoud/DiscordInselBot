@@ -36,7 +36,7 @@ from discord.ext import commands, tasks
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 logger = get_logger("levels")
 
@@ -708,7 +708,7 @@ class LevelsCog(commands.Cog):
 
     @level.command(name="setup")
     async def level_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         view = LevelSetupView(interaction.guild_id)
@@ -721,7 +721,7 @@ class LevelsCog(commands.Cog):
     @level.command(name="reset")
     @app_commands.describe(mitglied="User zurücksetzen")
     async def level_reset(self, interaction: discord.Interaction, mitglied: discord.Member):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         if not await self._safe_defer(interaction, ephemeral=True):
@@ -758,7 +758,7 @@ class LevelsCog(commands.Cog):
             wert: int,
             aktion: app_commands.Choice[str]
     ):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         if wert < 0:
@@ -796,7 +796,7 @@ class LevelsCog(commands.Cog):
     # DEBUG COMMAND ---------------------------------------------------------
     @level.command(name="debug", description="[Admin] Zeigt aktuelles Voice-Tracking")
     async def level_debug(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         if not await self._safe_defer(interaction, ephemeral=True):

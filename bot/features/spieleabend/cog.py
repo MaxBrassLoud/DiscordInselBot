@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from bot.core.settings import get_settings, upsert_settings
 from bot.core.supabase_client import get_supabase
 from bot.core.guild_time import parse_stored_time
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 from bot.utils.logger import get_logger
 
 
@@ -36,7 +36,7 @@ class SpielabendCog(commands.Cog):
 
     @spieleabend_group.command(name="setup", description="Konfiguriere den Spieleabend Bot")
     async def setup_spieleabend(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         settings = await get_settings(str(interaction.guild_id)) or {}
@@ -75,9 +75,10 @@ class SpielabendCog(commands.Cog):
             user_role_ids   = [str(r.id) for r in interaction.user.roles]
             has_permission  = (
                 any(rid in delete_role_ids for rid in user_role_ids)
-                or interaction.user.guild_permissions.administrator
+                or has_command_rights(interaction)
             )
-            result = supabase.table("game_nights").select("*").eq("id", spieleabend_id).execute()
+            result = (supabase.table("game_nights").select("*").eq("guild_id", str(interaction.guild_id))
+                      .eq("id", spieleabend_id).execute())
             if not result.data:
                 await interaction.followup.send("❌ Spieleabend nicht gefunden!")
                 return
@@ -95,7 +96,7 @@ class SpielabendCog(commands.Cog):
                 await thread.delete()
             except Exception:
                 pass
-            supabase.table("game_nights").delete().eq("id", spieleabend_id).execute()
+            supabase.table("game_nights").delete().eq("guild_id", str(interaction.guild_id)).eq("id", spieleabend_id).execute()
             await interaction.followup.send("✅ Spieleabend gelöscht!")
         except Exception as e:
             await interaction.followup.send(f"❌ Fehler: {e}")

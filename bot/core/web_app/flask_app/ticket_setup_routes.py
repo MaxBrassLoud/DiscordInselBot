@@ -47,6 +47,9 @@ def _discord_admin_on_server(user: dict, server_id: str, bot_get_func, cached_gu
         if not member:
             log.debug("[setup] User %s nicht auf Server %s gefunden", uid, server_id)
             return False
+        guild_data = bot_get_func(f"/guilds/{server_id}")
+        if isinstance(guild_data, dict) and str(guild_data.get("owner_id") or "") == str(uid):
+            return True
         member_role_ids = {str(role_id) for role_id in (member.get("roles") or [])}
         guild_roles = bot_get_func(f"/guilds/{server_id}/roles")
         if not guild_roles:
@@ -67,7 +70,14 @@ def _discord_admin_on_server(user: dict, server_id: str, bot_get_func, cached_gu
 def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_server_access(user: dict, server_id: str) -> bool:
-        return _user_is_admin_on_server(user, server_id, _bot_get)
+        from .role_access import setup_allowed, setup_feature_from_path, shared_setup_access
+        admin = lambda u, sid: _user_is_admin_on_server(u, sid, _bot_get)
+        feature = setup_feature_from_path(request.path)
+        if request.path.startswith("/api/setup/guild/"):
+            return shared_setup_access(user, server_id, admin, _bot_get)
+        if request.path.startswith("/api/setup/status/"):
+            return shared_setup_access(user, server_id, admin, _bot_get)
+        return setup_allowed(user, server_id, feature, admin, _bot_get)
 
     def _user_is_admin_on_server(user: dict, server_id: str, bot_get_func) -> bool:
         return _discord_admin_on_server(user, server_id, bot_get_func, _cached_guild, _is_mbl)
@@ -152,7 +162,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             srv = sb.table("ticket_servers").select("*").eq("server_id", server_id).execute()
             config = srv.data[0] if srv.data else None
@@ -183,7 +193,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             data = {
@@ -211,7 +221,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
             mods = sb.table("ticket_modules").select("*").eq("server_id", server_id).execute().data or []
             for mod in mods:
@@ -229,7 +239,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             srv = sb.table("ticket_servers").select("server_id").eq("server_id", server_id).execute()
@@ -264,7 +274,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             sb.table("ticket_modules").update({
@@ -292,7 +302,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
             sb.table("ticket_module_roles").delete().eq("module_id", mod_id).execute()
             sb.table("ticket_modules").delete().eq("id", mod_id).eq("server_id", server_id).execute()
@@ -308,7 +318,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             import requests as req_lib
             sb = get_supabase()
             srv = sb.table("ticket_servers").select("*").eq("server_id", server_id).execute()
@@ -379,7 +389,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             row = sb.table("settings").select("*").eq("guild_id", server_id).execute()
             config = row.data[0] if row.data else None
@@ -399,7 +409,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             data = {
@@ -429,7 +439,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             row = sb.table("settings").select("*").eq("guild_id", server_id).execute()
             config = row.data[0] if row.data else None
@@ -449,7 +459,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             data = {
@@ -480,7 +490,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             row = (get_supabase().table("cc_insel_bridge_config").select("*")
                    .eq("server_id", server_id).limit(1).execute())
             config = row.data[0] if row.data else None
@@ -504,7 +514,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
             from urllib.parse import urlparse
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             body = request.get_json() or {}
             endpoint = str(body.get("endpoint_url") or "").strip().rstrip("/")
             parsed = urlparse(endpoint)
@@ -543,6 +553,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
     @app.route("/api/setup/servers")
     @login_required
     def api_setup_servers():
+        from .role_access import allowed_setup_features
         user         = session["user"]
         server_roles = user.get("server_roles") or {}
 
@@ -554,10 +565,11 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
         servers = []
         skipped = 0
         for sid in all_ids:
-            if not _is_mbl(user):
-                is_admin = _user_is_admin_on_server(user, sid, _bot_get)
-                if not is_admin:
-                    continue
+            features = allowed_setup_features(
+                user, sid, lambda u, s: _user_is_admin_on_server(u, s, _bot_get), _bot_get
+            )
+            if not features:
+                continue
             guild = _cached_guild(sid)
             if guild is None:
                 # Bot ist nicht auf diesem Server – überspringen
@@ -568,6 +580,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "server_id": sid,
                 "name":      guild.get("name", sid) if guild else sid,
                 "icon":      _guild_icon_url(guild) if guild else None,
+                "features": sorted(features),
             })
 
         if skipped > 0:
@@ -613,6 +626,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
             applications = first("application_servers", "server_id")
             admin_roles = [configured(row, "web_admin_role_ids") for row in (tickets, applications)]
             statuses = {
+                "role-permissions": configured(first("guild_role_permissions")),
                 "tickets": configured(tickets, "panel_channel_id"),
                 "applications": configured(applications, "panel_channel_id"),
                 "welcomer": configured(settings, "welcome_channel_id", "goodbye_channel_id"),
@@ -636,7 +650,11 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
                 "cc-insel": configured(first("cc_insel_bridge_config", "server_id", "endpoint_url")),
                 "cc-announcements": configured(first("cc_announcement_config", "server_id", "server_id")),
             }
-            return jsonify({"statuses": statuses})
+            from .role_access import allowed_setup_features
+            features = allowed_setup_features(
+                user, server_id, lambda u, s: _user_is_admin_on_server(u, s, _bot_get), _bot_get
+            )
+            return jsonify({"statuses": {key: value for key, value in statuses.items() if key in features}})
         except Exception as e:
             log.warning(f"[setup] Status konnte nicht geladen werden: {e}")
             return jsonify({"statuses": {}})
@@ -644,7 +662,7 @@ def register_ticket_setup_routes(app, login_required, _is_mbl, _bot_get, _cached
 
 def _get_all_known_server_ids():
     try:
-        from bot.core.supabase_client import get_supabase
+        from bot.core.supabase_client import get_service_supabase as get_supabase
         sb  = get_supabase()
         ids = set()
 

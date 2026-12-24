@@ -27,9 +27,8 @@ MBL_ID    = os.getenv("MBL", "")
 def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_guild, _guild_icon_url):
 
     def _check_access(user: dict, server_id: str) -> bool:
-        if _is_mbl(user):
-            return True
-        return server_id in (user.get("server_roles") or {})
+        from .ticket_setup_routes import _discord_admin_on_server
+        return bool(server_id and _discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl))
 
     def _parse_role_ids(raw) -> list[str]:
         if not raw:
@@ -54,7 +53,7 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
         if not _check_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb    = get_supabase()
             row   = sb.table("application_servers").select("*").eq("server_id", server_id).execute()
             config = row.data[0] if row.data else None
@@ -77,7 +76,7 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
         if not _check_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
 
@@ -126,7 +125,7 @@ def register_application_setup_routes(app, login_required, _is_mbl, _bot_get, _c
         if not _check_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             import requests as req_lib
             sb = get_supabase()
 

@@ -23,7 +23,7 @@ from discord.ext import commands
 
 from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 logger = get_logger("link_protection")
 
@@ -423,7 +423,8 @@ class LinkApprovalView(discord.ui.View):
         self._lock = asyncio.Lock()
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if not interaction.guild or not has_admin_rights(interaction):
+        if (not interaction.guild or str(interaction.guild_id) != self.server_id
+                or not has_command_rights(interaction, "discord.linkprotection.approve")):
             await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
             return False
         return True
@@ -449,6 +450,10 @@ class LinkApprovalView(discord.ui.View):
         await self._apply(interaction, "deny")
 
     async def _apply(self, interaction, action, scope=None, until=None, approval_message=None):
+        if (str(interaction.guild_id) != self.server_id
+                or not has_command_rights(interaction, "discord.linkprotection.approve")):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return
         async with self._lock:
             if self.completed:
                 await interaction.response.send_message("Diese Anfrage wurde bereits bearbeitet.", ephemeral=True)
@@ -486,7 +491,8 @@ class TempAllowModal(discord.ui.Modal, title="Temporäre Freigabe"):
         self.message = message
 
     async def on_submit(self, interaction: discord.Interaction):
-        if not interaction.guild or not has_admin_rights(interaction):
+        if (not interaction.guild or str(interaction.guild_id) != self.parent_view.server_id
+                or not has_command_rights(interaction, "discord.linkprotection.approve")):
             await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
             return
         try:
@@ -516,7 +522,7 @@ class LinkProtectionCog(commands.Cog):
 
     @linkprotection.command(name="setup", description="[Admin] Konfiguriere die Link-Protection")
     async def linkprotection_setup(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -529,7 +535,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="whitelist_add", description="[Admin] Füge eine URL/Domain zur Whitelist hinzu")
     @app_commands.describe(url="Die URL oder Domain (z.B. https://example.com)")
     async def whitelist_add(self, interaction: discord.Interaction, url: str):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -542,7 +548,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="whitelist_remove", description="[Admin] Entferne eine URL/Domain von der Whitelist")
     @app_commands.describe(url="Die URL oder Domain")
     async def whitelist_remove(self, interaction: discord.Interaction, url: str):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -554,7 +560,7 @@ class LinkProtectionCog(commands.Cog):
 
     @linkprotection.command(name="whitelist_list", description="Zeige alle whitelisteten URLs/Domains")
     async def whitelist_list(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -588,7 +594,7 @@ class LinkProtectionCog(commands.Cog):
         app_commands.Choice(name="Twitch", value="twitch"),
     ])
     async def channel_add(self, interaction: discord.Interaction, platform: str, channel_id: str):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -608,7 +614,7 @@ class LinkProtectionCog(commands.Cog):
         app_commands.Choice(name="Twitch", value="twitch"),
     ])
     async def channel_remove(self, interaction: discord.Interaction, platform: str, channel_id: str):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -620,7 +626,7 @@ class LinkProtectionCog(commands.Cog):
 
     @linkprotection.command(name="channel_list", description="[Admin] Zeige alle whitelisteten YouTube/Twitch-Kanäle")
     async def channel_list(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -646,7 +652,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="user_allow", description="[Admin] Schalte einen User dauerhaft für Links frei")
     @app_commands.describe(user="Der User")
     async def user_allow(self, interaction: discord.Interaction, user: discord.Member):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -659,7 +665,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="user_remove", description="[Admin] Entferne die Link-Freigabe eines Users")
     @app_commands.describe(user="Der User")
     async def user_remove(self, interaction: discord.Interaction, user: discord.Member):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 
@@ -672,7 +678,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="role_allow", description="[Admin] Erlaube einer Rolle dauerhaft Links zu senden")
     @app_commands.describe(role="Rolle, deren Mitglieder Links senden dürfen")
     async def role_allow(self, interaction: discord.Interaction, role: discord.Role):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         _allow_role(str(interaction.guild_id), str(role.id))
@@ -683,7 +689,7 @@ class LinkProtectionCog(commands.Cog):
     @linkprotection.command(name="role_remove", description="[Admin] Entferne die dauerhafte Link-Freigabe einer Rolle")
     @app_commands.describe(role="Rolle, deren Link-Freigabe entfernt wird")
     async def role_remove(self, interaction: discord.Interaction, role: discord.Role):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         _remove_allowed_role(str(interaction.guild_id), str(role.id))
@@ -693,7 +699,7 @@ class LinkProtectionCog(commands.Cog):
 
     @linkprotection.command(name="role_list", description="Zeige dauerhaft freigeschaltete Rollen")
     async def role_list(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
         role_ids = await asyncio.to_thread(_get_allowed_roles, str(interaction.guild_id))
@@ -707,7 +713,7 @@ class LinkProtectionCog(commands.Cog):
 
     @linkprotection.command(name="user_list", description="Zeige alle temporär freigeschalteten User")
     async def user_list(self, interaction: discord.Interaction):
-        if not has_admin_rights(interaction):
+        if not has_command_rights(interaction):
             await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
             return
 

@@ -656,6 +656,9 @@ class ApplicationChannelView(discord.ui.View):
     def _is_staff_member(member: discord.Member, cfg: dict) -> bool:
         if member is None:
             return False
+        from bot.utils.permissions import has_admin_rights
+        if has_admin_rights(member):
+            return True
         perms = getattr(member, "guild_permissions", None)
         if perms is not None and (getattr(perms, "administrator", False)
                                   or getattr(perms, "manage_guild", False)):

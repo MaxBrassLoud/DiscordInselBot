@@ -40,6 +40,8 @@ werden Sticker, Custom-Emojis und Mentions vor der Pruefung entfernt.
 
 from __future__ import annotations
 
+from bot.utils.permissions import has_command_rights
+
 import asyncio
 import re
 from datetime import datetime, timedelta, timezone
@@ -227,7 +229,7 @@ class WordFilterCog(commands.Cog):
                 "Nur auf Servern nutzbar.", ephemeral=True
             )
             return False
-        if not await self.is_moderator(interaction.user, interaction.guild):
+        if not has_command_rights(interaction) and not await self.is_moderator(interaction.user, interaction.guild):
             await interaction.response.send_message(
                 "Keine Berechtigung. (Admin / Moderator-Rolle / MBL)", ephemeral=True
             )

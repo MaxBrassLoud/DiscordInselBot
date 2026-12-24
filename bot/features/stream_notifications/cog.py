@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from bot.utils.logger import get_logger
-from bot.utils.permissions import has_admin_rights
+from bot.utils.permissions import has_command_rights
 
 from .detector import StreamDetector
 from .manager import StreamAccountManager
@@ -604,7 +604,7 @@ class StreamAlertsCog(commands.Cog):
         return False
 
     async def _require_admin(self, interaction: discord.Interaction) -> bool:
-        if interaction.guild and has_admin_rights(interaction):
+        if interaction.guild and has_command_rights(interaction):
             return True
         await interaction.response.send_message("Dafür fehlen dir die Berechtigungen.", ephemeral=True)
         return False

@@ -26,7 +26,9 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
 
     def _check_server_access(user: dict, server_id: str) -> bool:
         from .ticket_setup_routes import _discord_admin_on_server
-        return _discord_admin_on_server(user, server_id, _bot_get, _cached_guild, _is_mbl)
+        from .role_access import setup_allowed, setup_feature_from_path
+        admin = lambda u, sid: _discord_admin_on_server(u, sid, _bot_get, _cached_guild, _is_mbl)
+        return setup_allowed(user, server_id, setup_feature_from_path(request.path), admin, _bot_get)
 
     def _get_settings(sb, guild_id: str) -> dict:
         row = sb.table("settings").select("*").eq("guild_id", guild_id).execute()
@@ -67,10 +69,18 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             platforms = sb.table("link_protection_platform_whitelist").select("id,platform,channel_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             user_allows = sb.table("link_protection_user_allow").select("user_id,allowed_until,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             allowed_roles = sb.table("link_protection_role_allow").select("role_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
-            exact = sb.table("link_protection_exact_allow").select("url,user_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            from bot.core.link_protection_storage import is_missing_exact_table
+            exact_available = True
+            try:
+                exact = sb.table("link_protection_exact_allow").select("url,user_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            except Exception as error:
+                if not is_missing_exact_table(error):
+                    raise
+                exact, exact_available = [], False
             guild = _cached_guild(server_id)
             return jsonify({
                 "exact_links": exact,
+                "exact_links_available": exact_available,
                 "config": result.data[0] if result.data else {},
                 "allowed_links": allowed,
                 "platform_channels": platforms,
@@ -176,7 +186,10 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
                 from bot.core.supabase_client import get_service_supabase
                 get_service_supabase().table("link_protection_exact_allow").delete().eq("server_id", server_id).eq("user_id", user_id).eq("url", url).execute()
             return jsonify({"ok": True})
-        except Exception:
+        except Exception as error:
+            from bot.core.link_protection_storage import is_missing_exact_table
+            if is_missing_exact_table(error):
+                return jsonify({"error": "Bitte zuerst sql/link_protection_exact_allow.sql in Supabase ausführen."}), 503
             return jsonify({"error": "Freigabe konnte nicht gespeichert werden."}), 500
 
     @app.route("/api/setup/linkprotection/<server_id>/platform-channels", methods=["POST"])
@@ -648,7 +661,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             cfg = _get_settings(sb, server_id)
             guild = _cached_guild(server_id)
@@ -666,7 +679,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             _upsert_settings(sb, server_id, {
@@ -694,7 +707,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             cfg = _get_settings(sb, server_id)
             guild = _cached_guild(server_id)
@@ -716,7 +729,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             if not body.get("ping_role_id") or not body.get("channel_id"):
@@ -748,7 +761,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             cfg = _get_settings(sb, server_id)
             guild = _cached_guild(server_id)
@@ -769,7 +782,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             _upsert_settings(sb, server_id, {
@@ -798,7 +811,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb    = get_supabase()
             rows  = sb.table("role_modules").select("*").eq("guild_id", server_id).execute().data or []
             guild = _cached_guild(server_id)
@@ -816,7 +829,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             result = sb.table("role_modules").insert({
@@ -838,7 +851,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
             sb.table("role_modules").delete().eq("id", module_id).eq("guild_id", server_id).execute()
             return jsonify({"ok": True})
@@ -863,7 +876,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             cfg = _get_settings(sb, server_id)
             guild = _cached_guild(server_id)
@@ -884,7 +897,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             _upsert_settings(sb, server_id, {
@@ -913,7 +926,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
             cfg_row = sb.table("stream_notifications_config").select("*").eq("guild_id", server_id).execute()
             cfg = cfg_row.data[0] if cfg_row.data else {}
@@ -953,7 +966,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             enabled = body.get("enabled", True)
@@ -989,7 +1002,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb  = get_supabase()
             cfg = _get_settings(sb, server_id)
             guild = _cached_guild(server_id)
@@ -1007,7 +1020,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             _upsert_settings(sb, server_id, {
@@ -1035,7 +1048,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb = get_supabase()
             t_row = sb.table("ticket_servers").select("web_admin_role_ids").eq("server_id", server_id).execute()
             a_row = sb.table("application_servers").select("web_admin_role_ids").eq("server_id", server_id).execute()
@@ -1061,7 +1074,7 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
         if not _check_server_access(user, server_id):
             return jsonify({"error": "Kein Zugriff"}), 403
         try:
-            from bot.core.supabase_client import get_supabase
+            from bot.core.supabase_client import get_service_supabase as get_supabase
             sb   = get_supabase()
             body = request.get_json() or {}
             changes = []

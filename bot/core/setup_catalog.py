@@ -18,6 +18,7 @@ class SetupFeature:
 
 SETUP_GROUPS = {
     "Mitglieder & Rollen": (
+        SetupFeature('role-permissions', '🔐', 'Bot-Berechtigungen', 'Rollenrechte für Web und Discord einzeln vergeben.', '/web berechtigungen', None, None),
         SetupFeature('welcomer', '👋', 'Willkommens-Nachrichten', 'Willkommen und Abschied gezielt aktivieren.', '/welcomer bearbeiten', 'WelcomerCog', 'welcomer_bearbeiten'),
         SetupFeature('applications', '📋', 'Bewerbungs-System', 'Panel, Rollen, Texte und Cooldown konfigurieren.', '/bewerbung bearbeiten', 'ApplicationsCog', 'bewerbung_bearbeiten'),
         SetupFeature('rollen', '🏷️', 'Rollenvergabe', 'Selbstvergebbare Rollen-Module erstellen.', '/rollen bearbeiten', 'RollenCog', 'rollen_bearbeiten'),

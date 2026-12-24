@@ -319,7 +319,8 @@ class TicketChannelView(discord.ui.View):
         self.add_item(add_btn)
 
     def _is_staff(self, member: discord.Member) -> bool:
-        if member.guild_permissions.administrator:
+        from bot.utils.permissions import has_admin_rights
+        if has_admin_rights(member):
             return True
         return any(str(r.id) in self.module.get("staff_role_ids", []) for r in member.roles)
 
@@ -453,7 +454,8 @@ class TicketCloseRequestView(discord.ui.View):
         self.bot       = bot
 
     def _is_staff(self, member: discord.Member) -> bool:
-        if member.guild_permissions.administrator:
+        from bot.utils.permissions import has_admin_rights
+        if has_admin_rights(member):
             return True
         return any(str(r.id) in self.module.get("staff_role_ids", []) for r in member.roles)
 

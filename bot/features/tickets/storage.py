@@ -76,8 +76,8 @@ def save_ticket(server_id: str, ticket_id: int, ticket_data: dict):
     logger.debug(f"Ticket {ticket_id} gespeichert (Supabase)")
 
 
-def load_ticket(server_id: str, ticket_id: int) -> dict | None:
-    supabase = get_supabase()
+def load_ticket(server_id: str, ticket_id: int, *, client=None) -> dict | None:
+    supabase = client or get_supabase()
     result = (
         supabase.table("tickets")
         .select("*")
@@ -108,8 +108,8 @@ def save_messages(server_id: str, ticket_id: int, messages: list):
         _insert_message(supabase, server_id, ticket_id, msg)
 
 
-def load_messages(server_id: str, ticket_id: int) -> list[dict]:
-    supabase = get_supabase()
+def load_messages(server_id: str, ticket_id: int, *, client=None) -> list[dict]:
+    supabase = client or get_supabase()
     result = (
         supabase.table("ticket_messages")
         .select("*")
@@ -248,9 +248,9 @@ def _upsert_participant(
         }).execute()
 
 
-def load_participants(server_id: str, ticket_id: int) -> list[dict]:
+def load_participants(server_id: str, ticket_id: int, *, client=None) -> list[dict]:
     """Lädt alle Teilnehmer eines Tickets."""
-    supabase = get_supabase()
+    supabase = client or get_supabase()
     result = supabase.table("ticket_participants")\
         .select("*")\
         .eq("ticket_id", ticket_id)\
