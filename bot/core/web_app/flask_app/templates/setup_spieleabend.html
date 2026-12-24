@@ -53,6 +53,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'spieleabend' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Spieleabend einrichten</div>
     <div class="panel-sub">Konfiguriere den Kanal, Ping-Rolle und wer Spieleabende löschen darf.</div>

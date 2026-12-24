@@ -61,6 +61,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'streamnotifications' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Stream-Benachrichtigungen</div>
     <div class="panel-sub">Der Schalter pausiert öffentliche Alerts. Die Live-Erkennung und Rollen bleiben zuverlässig synchron.</div>

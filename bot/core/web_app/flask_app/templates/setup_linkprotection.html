@@ -23,7 +23,9 @@
   <header class="detail-topbar"><a class="back-link" href="{{ url_for('setup_overview', server_id=server_id) }}">‹ Zur Übersicht</a><span class="topbar-sep">/</span><strong>Linkschutz</strong><span id="topbarGuild" style="margin-left:auto"></span></header>
   <div class="toast-container" id="toastContainer" role="status"></div>
   {% include '_setup_loading.html' %}
-  <main class="setup-body" inert><div class="setup-grid">
+  <main class="setup-body" inert>
+{% with setup_feature = 'linkprotection' %}{% include '_setup_permissions.html' %}{% endwith %}
+<div class="setup-grid">
     <section class="panel-card">
       <h1>Linkschutz</h1><p>Blockiert Links, die nicht ausdrücklich freigegeben sind. Ausnahmekanäle werden gar nicht geprüft.</p>
       <label class="toggle-row"><span><span class="toggle-label">Linkschutz aktiv</span><br><span class="toggle-sub">Nachrichten auf verbotene Links prüfen</span></span><input id="enabled" type="checkbox"></label>

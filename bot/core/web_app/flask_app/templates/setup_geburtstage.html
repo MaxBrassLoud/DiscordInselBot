@@ -47,6 +47,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'geburtstage' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Geburtstage einrichten</div>
     <div class="panel-sub">Konfiguriere den Kanal in dem automatische Glückwünsche gesendet werden.</div>

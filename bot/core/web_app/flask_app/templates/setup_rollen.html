@@ -70,6 +70,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'rollen' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Rollenvergabe einrichten</div>
     <div class="panel-sub">Erstelle Module mit Rollen die sich Mitglieder selbst holen können.</div>

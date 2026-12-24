@@ -67,6 +67,8 @@
   <div class="toast-container" id="toastContainer" role="status" aria-live="polite"></div>
   {% include '_setup_loading.html' %}
   <main class="setup-body" inert>
+{% with setup_feature = 'wordfilter' %}{% include '_setup_permissions.html' %}{% endwith %}
+
     <div class="wf-heading"><div><h1>Wortfilter</h1><p>Verwalte verbotene Wörter, prüfe Beispieltexte und lege Ausnahmen fest.</p></div><span class="wf-status" id="statusBadge">Wird geladen</span></div>
 
     <section class="wf-card" aria-labelledby="settingsTitle">

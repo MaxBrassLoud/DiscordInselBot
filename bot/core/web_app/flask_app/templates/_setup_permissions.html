@@ -1,0 +1,9 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/setup-permissions.css') }}">
+<section class="setup-permissions" data-feature="{{ setup_feature }}" data-server-id="{{ server_id|default('', true) }}" aria-label="Bot-Rollen und Berechtigungen">
+  <h2>Bot-Rollen und benötigte Berechtigungen</h2>
+  <p class="setup-permissions-roles" aria-live="polite">Bot-Rollen werden geprüft …</p>
+  <div class="setup-permissions-chips" aria-live="polite"></div>
+  <p class="setup-permissions-note">Die Anzeige prüft die Serverrechte des Bots. Kanalrechte und Rollenpositionen können den Zugriff zusätzlich einschränken.</p>
+  <button type="button" class="setup-permissions-retry" hidden>Erneut prüfen</button>
+</section>
+<script src="{{ url_for('static', filename='js/setup-permissions.js') }}" defer></script>

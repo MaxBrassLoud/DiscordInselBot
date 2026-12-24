@@ -57,6 +57,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'level' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Level-System einrichten</div>
     <div class="panel-sub">Konfiguriere den Kanal für Level-Up-Benachrichtigungen und aktiviere/deaktiviere das System.</div>

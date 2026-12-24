@@ -51,6 +51,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'events' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Event-System einrichten</div>
     <div class="panel-sub">Konfiguriere den Ankündigungs-Kanal und welche Rollen Events erstellen dürfen.</div>

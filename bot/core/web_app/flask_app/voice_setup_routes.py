@@ -253,6 +253,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             return jsonify({"error": str(e)}), 500
 
     # ── GET /api/setup/voice/<server_id>/permissions ──────────────────────────
+    @app.route("/api/setup/permissions/<server_id>")
     @app.route("/api/setup/voice/<server_id>/permissions")
     @login_required
     def api_voice_permissions(server_id):
@@ -273,7 +274,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             bot_user_id = str(bot_user.get("id") or "")
             member_data = _bot_get(f"/guilds/{server_id}/members/{bot_user_id}")
             if not member_data:
-                return jsonify({"permissions": {}}), 200
+                return jsonify({"error": "Bot-Mitglied konnte nicht ermittelt werden."}), 503
 
             # Rollen des Bots und deren Permissions
             role_ids    = set(str(r) for r in (member_data.get("roles") or []))
@@ -297,11 +298,27 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                 "view_channel":    has_admin or bool(combined_perms & 0x400),
                 "connect":         has_admin or bool(combined_perms & 0x100000),
                 "send_messages":   has_admin or bool(combined_perms & 0x800),
+                "embed_links":     has_admin or bool(combined_perms & (1 << 14)),
+                "attach_files":    has_admin or bool(combined_perms & (1 << 15)),
+                "read_message_history": has_admin or bool(combined_perms & (1 << 16)),
+                "moderate_members": has_admin or bool(combined_perms & (1 << 40)),
+                "kick_members":    has_admin or bool(combined_perms & (1 << 1)),
+                "ban_members":     has_admin or bool(combined_perms & (1 << 2)),
+                "add_reactions":   has_admin or bool(combined_perms & (1 << 6)),
+                "manage_webhooks": has_admin or bool(combined_perms & (1 << 29)),
                 "administrator":   has_admin,
             }
             highest = max((r for r in guild_roles if str(r.get("id")) in role_ids),
                           key=lambda r: int(r.get("position", 0)), default=None)
-            return jsonify({"permissions": perms, "highest_bot_role": highest.get("name") if highest else None})
+            return jsonify({
+                "permissions": perms,
+                "highest_bot_role": highest.get("name") if highest else None,
+                "bot_roles": [
+                    {"id": str(role["id"]), "name": role.get("name", "")}
+                    for role in sorted(guild_roles, key=lambda r: int(r.get("position", 0)), reverse=True)
+                    if str(role.get("id")) in role_ids
+                ],
+            })
         except Exception as e:
             return jsonify({"permissions": {}, "error": str(e)}), 500
 

@@ -84,6 +84,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'media' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Medien-Weiterleitung</div>
     <div class="panel-sub">Bilder, Videos und Links aus anderen Kanälen werden automatisch in einen dedizierten Medienkanal weitergeleitet.</div>

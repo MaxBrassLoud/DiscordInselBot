@@ -33,6 +33,7 @@
   <main class="app-main">
     <header class="app-topbar"><nav class="breadcrumbs"><a href="{{ url_for('dashboard') }}">Insel Bot</a><span>/</span><a href="{{ url_for('setup_overview') }}">Konfiguration</a><span>/</span><strong>Bearbeitbare Nachrichten</strong></nav><button type="button" class="theme-button" data-theme-toggle aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2"/></svg><span data-theme-label>Dunkel</span></button></header>
     <div class="app-content message-editor">
+      {% with setup_feature = 'editable_messages' %}{% include '_setup_permissions.html' %}{% endwith %}
       <header class="page-heading"><div><p class="eyebrow">Konfiguration</p><h1>Bearbeitbare <span>Nachrichten.</span></h1><p>Erstelle ein Embed direkt im Zielkanal. Gespeicherte Nachrichten lassen sich hier und mit `/nachricht bearbeiten` ändern.</p></div></header>
       <section class="overview-card">
         <div class="field"><label for="guildId">Server-ID</label><input id="guildId" inputmode="numeric" placeholder="Discord-Server-ID" value="{{ request.args.get('server_id', '') }}"><button class="button button-secondary" id="loadMessages" type="button">Server laden</button></div>

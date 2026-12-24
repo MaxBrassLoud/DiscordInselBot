@@ -11,7 +11,9 @@
 {% include '_dashboard_sidebar.html' %}
 <div class="detail-topbar"><a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">‹ Zur Übersicht</a><span class="topbar-sep">/</span><span class="topbar-title">🔔 CC-Ankündigungen</span></div>
 {% include '_setup_loading.html' %}
-<div class="setup-body" inert><div class="panel-card"><div class="panel-title">Server-Nachrichten erkennen</div>
+<div class="setup-body" inert>
+{% with setup_feature = 'cc_announcements' %}{% include '_setup_permissions.html' %}{% endwith %}
+<div class="panel-card"><div class="panel-title">Server-Nachrichten erkennen</div>
 <div class="panel-sub">Discord leitet die Originalnachricht bereits in euren Kanal weiter. Der Bot setzt darunter nur den passenden Rollen-Ping. Er prüft die ursprüngliche Server-ID der weitergeleiteten Nachricht.</div>
 <label class="check"><input type="checkbox" id="enabled"> Rollen-Pings aktivieren</label>
 <div class="field"><label for="allowed_source_guild_ids">Erlaubte Quellserver-IDs</label><textarea id="allowed_source_guild_ids" placeholder="Discord-Server-ID des ursprünglichen CC-Servers; mehrere IDs durch Zeilenumbruch trennen"></textarea><div class="hint">Die ID eures Zielservers reicht hier nicht. Andere Server werden ignoriert, auch wenn sie in denselben Kanal posten.</div></div></div>

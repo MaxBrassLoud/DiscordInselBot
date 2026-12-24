@@ -15,7 +15,9 @@
 <body class="detail-body setup-editor ticket-shell">
 {% include '_dashboard_sidebar.html' %}<div class="detail-topbar"><a href="{{ url_for('setup_overview', server_id=server_id) }}" class="back-link">‹ Zur Übersicht</a><span class="topbar-sep">/</span><span class="topbar-title">🌉 cc-insel Ticket-Anbindung</span></div>
 {% include '_setup_loading.html' %}
-<div class="setup-body" inert><div class="panel-card">
+<div class="setup-body" inert>
+{% with setup_feature = 'cc_insel' %}{% include '_setup_permissions.html' %}{% endwith %}
+<div class="panel-card">
 <div class="panel-title">Ticket-Meldungen an den Kartenserver</div>
 <div class="panel-sub">Neue Tickets werden per signiertem HTTPS-Aufruf gemeldet. Die CC-Ankündigungen werden unter einem eigenen Setup-Punkt verwaltet.</div>
 <label class="check"><input type="checkbox" id="ticket_enabled"> Ticket-Meldungen aktivieren</label>

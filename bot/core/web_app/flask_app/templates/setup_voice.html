@@ -155,17 +155,7 @@
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
 
-  <!-- Permissions Banner -->
-  <div class="perm-banner">
-    <div class="perm-banner-title">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-      Benötigte Bot-Berechtigungen (kein Administrator nötig)
-    </div>
-    <div class="field-hint" id="botRoleHint"></div>
-    <div class="perm-list" id="permList">
-      <span class="perm-chip">⏳ Lade...</span>
-    </div>
-  </div>
+{% with setup_feature = 'voice' %}{% include '_setup_permissions.html' %}{% endwith %}
 
   <!-- Current Config Status -->
   <div class="status-box" id="statusBox">
@@ -282,39 +272,11 @@ let _hasConfig = false;
 // ── Init ───────────────────────────────────────────────────────────────────
 async function init() {
   await loadChannelsAndRoles();
-  await Promise.all([loadConfig(), checkPermissions()]);
+  await loadConfig();
   loadActiveVcs();
 }
 
 // ── Permissions ────────────────────────────────────────────────────────────
-async function checkPermissions() {
-  try {
-    const r = await fetchSetup(`/api/setup/voice/${SERVER_ID}/permissions`);
-    const d = await r.json();
-    const perms = d.permissions || {};
-    document.getElementById('botRoleHint').textContent = d.highest_bot_role
-      ? 'Höchste Bot-Rolle: ' + d.highest_bot_role + '. Rollenposition für Nicknamen und Zugangsrollen prüfen.'
-      : 'Bot-Rolle konnte nicht ermittelt werden.';
-    const required = [
-      { key: 'manage_roles',    label: 'Manage Roles' },
-      { key: 'manage_channels', label: 'Manage Channels' },
-      { key: 'move_members',    label: 'Move Members' },
-      { key: 'mute_members',    label: 'Mitglieder stummschalten' },
-      { key: 'deafen_members',  label: 'Mitglieder taubschalten' },
-      { key: 'manage_nicknames', label: 'Nicknamen verwalten' },
-      { key: 'manage_messages', label: 'Nachrichten verwalten (Anpinnen)' },
-      { key: 'view_channel',    label: 'View Channel' },
-      { key: 'connect',         label: 'Connect' },
-      { key: 'send_messages',   label: 'Send Messages' },
-    ];
-    document.getElementById('permList').innerHTML = required.map(p =>
-      `<span class="perm-chip ${perms[p.key] ? 'ok' : 'warn'}">${perms[p.key] ? '✅' : '⚠️'} ${esc(p.label)}</span>`
-    ).join('');
-  } catch(e) {
-    document.getElementById('permList').innerHTML = '<span class="perm-chip warn">⚠️ Konnte Berechtigungen nicht prüfen</span>';
-  }
-}
-
 // ── Channels & Roles ───────────────────────────────────────────────────────
 async function loadChannelsAndRoles() {
   const [cr, rr] = await Promise.all([

@@ -152,6 +152,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'applications' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:25%"></div></div>
 
   <div class="setup-cols">

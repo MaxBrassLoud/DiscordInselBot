@@ -80,6 +80,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'welcomer' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Willkommens- & Abschiedsnachrichten</div>
     <div class="panel-sub">Konfiguriere in welchem Kanal neue Mitglieder begrüßt und verabschiedet werden.</div>

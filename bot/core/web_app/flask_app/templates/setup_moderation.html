@@ -47,6 +47,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'moderation' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Moderation einrichten</div>
     <div class="panel-sub">Konfiguriere den Kanal in dem alle Moderations-Aktionen (Timeouts, Warns, Kicks) geloggt werden.</div>

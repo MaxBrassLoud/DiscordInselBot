@@ -1,0 +1,9 @@
+.setup-permissions { background:var(--bg-card); border:1px solid var(--border); border-left:3px solid var(--blue); border-radius:var(--r-lg); padding:16px 20px; margin:0 0 20px; }
+.setup-permissions h2 { font:700 1rem 'Rajdhani',sans-serif; color:var(--blue); margin:0 0 8px; }
+.setup-permissions-roles,.setup-permissions-note { color:var(--text2); font-size:.8rem; margin:6px 0; overflow-wrap:anywhere; }
+.setup-permissions-note { color:var(--text3); }
+.setup-permissions-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+.setup-permissions-chip { padding:4px 9px; border:1px solid var(--border2); border-radius:6px; font-size:.76rem; }
+.setup-permissions-chip.ok { color:var(--green); border-color:var(--green); }
+.setup-permissions-chip.missing { color:var(--red); border-color:var(--red); }
+.setup-permissions-retry { background:transparent; color:var(--text); border:1px solid var(--border2); border-radius:6px; padding:5px 10px; cursor:pointer; }

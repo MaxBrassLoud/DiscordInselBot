@@ -49,6 +49,8 @@
 
 {% include '_setup_loading.html' %}
 <div class="setup-body" inert>
+{% with setup_feature = 'webdashboard' %}{% include '_setup_permissions.html' %}{% endwith %}
+
   <div class="panel-card">
     <div class="panel-title">Web-Dashboard Berechtigungen</div>
     <div class="panel-sub">Wähle für jeden Bereich die Rollen, die alle Einträge dieses Servers einsehen dürfen.</div>
