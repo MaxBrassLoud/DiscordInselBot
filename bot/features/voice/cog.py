@@ -303,6 +303,21 @@ def _has_access_role(member: discord.Member, vc_row: dict) -> bool:
     return any(str(r.id) == access_role_id for r in member.roles)
 
 
+def _whitelist_ids(vc_row: dict) -> set[str]:
+    """Return the explicitly whitelisted members for this channel."""
+    raw = vc_row.get("whitelisted_user_ids") or []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return set()
+    return {str(uid) for uid in raw} if isinstance(raw, list) else set()
+
+
+def _set_whitelist(vc_row: dict, user_ids: set[str]) -> None:
+    _update_vc(vc_row["id"], {"whitelisted_user_ids": sorted(user_ids)})
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # ZUGANGS-ROLLEN HELFER
 # ══════════════════════════════════════════════════════════════════════════════
@@ -341,24 +356,28 @@ async def _delete_access_role(guild: discord.Guild, role_id: str | None) -> None
         logger.warning(f"[voice] _delete_access_role {role_id}: {e}")
 
 
-async def _grant_access(guild: discord.Guild, member: discord.Member, access_role_id: str) -> None:
+async def _grant_access(guild: discord.Guild, member: discord.Member, access_role_id: str) -> bool:
     role = guild.get_role(int(access_role_id))
     if not role:
-        return
+        return False
     try:
         await member.add_roles(role, reason="Voice Creator – Zugang gewährt")
+        return True
     except (discord.Forbidden, discord.HTTPException) as e:
         logger.error(f"[voice] _grant_access {member}: {e}")
+        return False
 
 
-async def _revoke_access(guild: discord.Guild, member: discord.Member, access_role_id: str) -> None:
+async def _revoke_access(guild: discord.Guild, member: discord.Member, access_role_id: str) -> bool:
     role = guild.get_role(int(access_role_id))
     if not role:
-        return
+        return False
     try:
         await member.remove_roles(role, reason="Voice Creator – Zugang entzogen")
+        return True
     except (discord.Forbidden, discord.HTTPException) as e:
         logger.error(f"[voice] _revoke_access {member}: {e}")
+        return False
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -393,6 +412,7 @@ def _build_panel_embed(vc_row: dict, guild: discord.Guild) -> discord.Embed:
         )
     if not is_open:
         ban_count = len(_get_ban_list(vc_row))
+        embed.add_field(name="Whitelist", value=f"{len(_whitelist_ids(vc_row))} Mitglieder", inline=True)
         embed.add_field(
             name="⏳ Warteraum",
             value=f"<#{vc_row['wait_channel_id']}>" if vc_row.get("wait_channel_id") else "*–*",
@@ -599,6 +619,10 @@ class _BanSelectView(discord.ui.View):
 
             # In die Ban-Liste eintragen
             _add_ban(fresh["id"], fresh, uid, str(interaction.user.id))
+            whitelist = _whitelist_ids(fresh)
+            if uid in whitelist:
+                whitelist.remove(uid)
+                _set_whitelist(fresh, whitelist)
             # Frisch laden für nächsten Eintrag
             fresh = _get_vc_by_main(str(self.vc_row["main_channel_id"]))
 
@@ -743,9 +767,131 @@ class _UnbanSelectView(discord.ui.View):
 # PANEL VIEW
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _whitelist_embed(vc_row: dict) -> discord.Embed:
+    ids = sorted(_whitelist_ids(vc_row))
+    members = ", ".join(f"<@{uid}>" for uid in ids[:20]) or "Keine"
+    if len(ids) > 20:
+        members += f" und {len(ids) - 20} weitere"
+    return discord.Embed(
+        title="Whitelist des privaten Kanals",
+        description=(
+            "Freigegebene Mitglieder können ohne Anfrage beitreten. "
+            "Die Freigabe gilt bis zum Entfernen von der Liste oder bis der Kanal gelöscht wird.\n\n"
+            f"**Freigegeben ({len(ids)})**\n{members}"
+        ),
+        color=discord.Color.blurple(),
+    )
+
+
+class _WhitelistView(discord.ui.View):
+    def __init__(self, channel_id: str):
+        super().__init__(timeout=180)
+        self.channel_id = channel_id
+        for action, placeholder, row in (
+            ("add", "Mitglied freigeben", 0),
+            ("remove", "Freigabe entfernen", 1),
+        ):
+            select = discord.ui.UserSelect(placeholder=placeholder, min_values=1, max_values=1, row=row)
+
+            async def selected(interaction: discord.Interaction, action=action):
+                await self._selected(interaction, action)
+
+            select.callback = selected
+            self.add_item(select)
+
+    async def _selected(self, interaction: discord.Interaction, action: str):
+        guild = interaction.guild
+        if not guild:
+            await interaction.response.send_message("Nur auf einem Server verfügbar.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        async with _get_toggle_lock(self.channel_id):
+            cfg = await asyncio.to_thread(_get_config, str(guild.id))
+            fresh = await asyncio.to_thread(_get_vc_by_main, self.channel_id)
+            if (not cfg or not fresh or fresh.get("server_id") != str(guild.id)
+                    or not _can_manage(interaction.user, fresh, cfg)):
+                await interaction.followup.send("Keine Berechtigung oder Kanal nicht mehr vorhanden.", ephemeral=True)
+                return
+            if fresh.get("is_open", True) or not fresh.get("access_role_id"):
+                await interaction.followup.send("Der Kanal ist nicht mehr privat.", ephemeral=True)
+                return
+            uid = str(interaction.data["values"][0])
+            ids = _whitelist_ids(fresh)
+            member = guild.get_member(int(uid))
+            if member is None:
+                try:
+                    member = await guild.fetch_member(int(uid))
+                except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                    await interaction.followup.send("Mitglied konnte nicht geladen werden.", ephemeral=True)
+                    return
+            if uid == fresh["owner_id"] or (member and member.bot):
+                await interaction.followup.send("Dieses Mitglied benötigt keine Freigabe.", ephemeral=True)
+                return
+            if action == "add":
+                if not member or _is_banned(fresh, uid):
+                    await interaction.followup.send("Mitglied nicht gefunden oder für den Kanal gebannt.", ephemeral=True)
+                    return
+                if not await _grant_access(guild, member, fresh["access_role_id"]):
+                    await interaction.followup.send("Zugang konnte nicht vergeben werden. Bitte Rollenrechte prüfen.", ephemeral=True)
+                    return
+                ids.add(uid)
+                if _is_rejected(fresh, uid):
+                    await asyncio.to_thread(_remove_reject, fresh["id"], fresh, uid)
+            else:
+                if uid not in ids:
+                    await interaction.followup.send("Das Mitglied steht nicht auf der Whitelist.", ephemeral=True)
+                    return
+                if member and not await _revoke_access(guild, member, fresh["access_role_id"]):
+                    await interaction.followup.send("Zugang konnte nicht entzogen werden. Bitte Rollenrechte prüfen.", ephemeral=True)
+                    return
+                ids.remove(uid)
+                channel = guild.get_channel(int(self.channel_id))
+                if (channel and member.voice and member.voice.channel == channel
+                        and not _is_team_member(member, cfg)):
+                    try:
+                        await member.move_to(None, reason="Voice Creator - Whitelist-Freigabe entfernt")
+                    except discord.HTTPException:
+                        logger.warning("[voice] Mitglied konnte nicht getrennt werden.")
+            await asyncio.to_thread(_set_whitelist, fresh, ids)
+            channel = guild.get_channel(int(self.channel_id))
+            if channel and fresh.get("panel_message_id"):
+                try:
+                    panel = await channel.fetch_message(int(fresh["panel_message_id"]))
+                    await panel.edit(embed=_build_panel_embed(
+                        {**fresh, "whitelisted_user_ids": list(ids)}, guild
+                    ), view=VoicePanelView())
+                except discord.HTTPException:
+                    logger.warning("[voice] Whitelist-Panel konnte nicht aktualisiert werden.")
+            await interaction.edit_original_response(
+                embed=_whitelist_embed({"whitelisted_user_ids": list(ids)}), view=self
+            )
+            await interaction.followup.send(
+                "Freigabe hinzugefügt." if action == "add" else "Freigabe entfernt.", ephemeral=True
+            )
+
+
 class VoicePanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Whitelist",
+        style=discord.ButtonStyle.secondary,
+        custom_id="vpc_whitelist",
+        row=2,
+    )
+    async def whitelist(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = _get_config(str(interaction.guild_id))
+        vc_row = _get_vc_by_main(str(interaction.channel_id))
+        if not cfg or not vc_row or not _can_manage(interaction.user, vc_row, cfg):
+            await interaction.response.send_message("Keine Berechtigung oder Kanal nicht gefunden.", ephemeral=True)
+            return
+        if vc_row.get("is_open", True):
+            await interaction.response.send_message("Die Whitelist ist für private Kanäle verfügbar.", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            embed=_whitelist_embed(vc_row), view=_WhitelistView(str(interaction.channel_id)), ephemeral=True
+        )
 
     async def _refresh_panel(self, interaction: discord.Interaction, vc_row: dict):
         if not vc_row or not vc_row.get("panel_message_id"):
@@ -870,6 +1016,10 @@ class VoicePanelView(discord.ui.View):
                 for m in main_ch.members:
                     if m.id != guild.me.id:
                         await _grant_access(guild, m, str(access_role.id))
+                for uid in _whitelist_ids(vc_row):
+                    member = guild.get_member(int(uid))
+                    if member and not _is_banned(vc_row, uid) and member.id != guild.me.id:
+                        await _grant_access(guild, member, str(access_role.id))
 
                 owner_display = owner.display_name if owner else "Kanal"
                 wait_overwrites = {
@@ -1116,6 +1266,7 @@ class _KickSelectView(discord.ui.View):
     async def _selected(self, interaction: discord.Interaction):
         access_role_id = self.vc_row.get("access_role_id")
         kicked = []
+        temporarily_blocked = []
 
         # Frische DB-Daten für Reject-Dauer
         fresh = _get_vc_by_main(str(self.vc_row["main_channel_id"]))
@@ -1133,21 +1284,25 @@ class _KickSelectView(discord.ui.View):
                     logger.error(f"[kick] move_to: {e}")
             kicked.append(member.display_name)
             if self.is_private and access_role_id:
+                if uid in _whitelist_ids(target_row):
+                    continue
                 # Zugangs-Rolle entziehen (von Whitelist entfernen)
                 await _revoke_access(interaction.guild, member, access_role_id)
                 # Sperr-Zeit setzen (wie bei Ablehnen im Warteraum)
                 if duration > 0 and fresh:
                     _add_reject(fresh["id"], fresh, uid, duration)
+                    temporarily_blocked.append(member.display_name)
                     fresh = _get_vc_by_main(str(self.vc_row["main_channel_id"]))
 
         self.stop()
         names = ", ".join(kicked) if kicked else "Niemand"
         extra_lines = []
         if self.is_private and kicked:
-            extra_lines.append("Zugangs-Rolle entzogen (von Whitelist entfernt).")
-            if duration > 0:
+            extra_lines.append("Bei nicht freigegebenen Mitgliedern wird die Zugangs-Rolle entzogen. "
+                               "Whitelist-Freigaben bleiben erhalten.")
+            if temporarily_blocked:
                 extra_lines.append(
-                    f"Für **{duration} Minute{'n' if duration != 1 else ''}** gesperrt."
+                    f"{len(temporarily_blocked)} Mitglied(er) für **{duration} Minute{'n' if duration != 1 else ''}** gesperrt."
                 )
         extra = "\n".join(extra_lines)
 
@@ -1465,6 +1620,7 @@ async def _create_voice_channels(
         "rejected_user_ids":       [],
         "reject_duration_minutes": 5,
         "banned_user_ids":         [],
+        "whitelisted_user_ids":    [],
         "is_open":                 True,
         "user_limit":              0,
         "created_at":              datetime.now(timezone.utc).isoformat(),
@@ -1764,6 +1920,24 @@ class VoiceCog(commands.Cog):
     @commands.Cog.listener()
     async def on_ready(self):
         self.bot.add_view(VoicePanelView())
+        for guild in self.bot.guilds:
+            try:
+                rows = await asyncio.to_thread(_get_all_vcs, str(guild.id))
+                for row in rows:
+                    channel = guild.get_channel(int(row["main_channel_id"]))
+                    if not channel or not row.get("panel_message_id"):
+                        continue
+                    try:
+                        panel = await channel.fetch_message(int(row["panel_message_id"]))
+                        if not any(
+                            getattr(component, "custom_id", None) == "vpc_whitelist"
+                            for action_row in panel.components for component in action_row.children
+                        ):
+                            await panel.edit(embed=_build_panel_embed(row, guild), view=VoicePanelView())
+                    except discord.HTTPException:
+                        logger.warning("[voice] Kanalpanel konnte nicht aktualisiert werden: %s", channel.id)
+            except Exception:
+                logger.exception("[voice] Kanalpanels konnten nicht geladen werden: %s", guild.id)
         logger.info("✅ VoicePanelView registriert")
 
     voice = app_commands.Group(
@@ -1861,7 +2035,13 @@ class VoiceCog(commands.Cog):
             return
 
         # ── Bereits angenommene User (haben access_role) → direkt weiterleiten
-        if _has_access_role(member, vc_row):
+        uid = str(member.id)
+        whitelisted_access = False
+        if (uid in _whitelist_ids(vc_row) and not _is_banned(vc_row, uid)
+                and vc_row.get("access_role_id") and not _has_access_role(member, vc_row)):
+            whitelisted_access = await _grant_access(guild, member, vc_row["access_role_id"])
+        if ((whitelisted_access or _has_access_role(member, vc_row)) and not _is_banned(vc_row, uid)
+                and not _is_rejected(vc_row, uid)):
             try:
                 await member.move_to(main_ch)
             except Exception as e:

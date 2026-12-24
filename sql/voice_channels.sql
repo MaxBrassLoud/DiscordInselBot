@@ -13,6 +13,7 @@ create table public.voice_channels (
   rejected_user_ids jsonb null default '[]'::jsonb,
   reject_duration_minutes integer null default 5,
   banned_user_ids jsonb null default '[]'::jsonb,
+  whitelisted_user_ids jsonb not null default '[]'::jsonb,
   constraint voice_channels_pkey primary key (id)
 ) TABLESPACE pg_default;
 
