@@ -21,6 +21,24 @@ Vor Schemaänderungen ein Backup erstellen.
 | Backups und API | `database_backup.sql`, `api_keys.sql` |
 | Dashboard | `dashboard_users.sql`, danach `dashboard_rls.sql` |
 
+### Linkschutz
+
+Für Neuinstallationen `sql/link_protection.sql` ausführen. Bei bestehenden
+Installationen zusätzlich beziehungsweise vor dem Bot-Update nur
+`sql/link_protection_exact_allow.sql` ausführen. Dieses Skript ergänzt die
+Tabelle für einzelne URLs und kann erneut ausgeführt werden.
+
+Der Schutz prüft neue und bearbeitete Nachrichten. Administratoren sowie
+explizit freigegebene Mitglieder, Rollen und Kanäle sind ausgenommen.
+Einzelne URLs lassen sich für ein Mitglied oder serverweit freigeben.
+Domains und Pfade werden im Web-Dashboard unter Linkschutz verwaltet.
+Freigegebene YouTube- und Twitch-Kanäle lassen sich anhand ihrer
+Kanal-URLs erkennen. Video- und Clip-URLs ohne Kanalangabe benötigen eine
+eigene Linkfreigabe. Der Bot löst keine externen Weiterleitungen auf.
+
+Nach einer Freigabe muss das Mitglied den gelöschten Link erneut senden.
+Der Bot veröffentlicht gelöschte Nachrichten nicht automatisch.
+
 Die Dateinamen beziehen sich auf `sql/`. Bei Fremdschlüsseln zuerst die
 referenzierte Tabelle erstellen, insbesondere Ticket-Module vor
 Modul-Rollen und Abstimmungen vor Antwort- und Stimmprotokolltabellen.

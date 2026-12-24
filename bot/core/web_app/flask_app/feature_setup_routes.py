@@ -67,8 +67,10 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             platforms = sb.table("link_protection_platform_whitelist").select("id,platform,channel_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             user_allows = sb.table("link_protection_user_allow").select("user_id,allowed_until,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             allowed_roles = sb.table("link_protection_role_allow").select("role_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
+            exact = sb.table("link_protection_exact_allow").select("url,user_id,created_at").eq("server_id", server_id).order("created_at", desc=True).execute().data or []
             guild = _cached_guild(server_id)
             return jsonify({
+                "exact_links": exact,
                 "config": result.data[0] if result.data else {},
                 "allowed_links": allowed,
                 "platform_channels": platforms,
@@ -154,6 +156,28 @@ def register_feature_setup_routes(app, login_required, _is_mbl, _bot_get, _cache
             return jsonify({"ok": True})
         except Exception as error:
             return jsonify({"error": str(error)}), 500
+
+    @app.route("/api/setup/linkprotection/<server_id>/exact-links", methods=["POST", "DELETE"])
+    @login_required
+    def api_linkprotection_exact_links(server_id):
+        if not _check_server_access(session["user"], server_id):
+            return jsonify({"error": "Kein Zugriff"}), 403
+        body = request.get_json() or {}
+        from bot.features.moderation.link_protection import _exact_url, _allow_exact_link
+        url = _exact_url(str(body.get("url") or ""))
+        user_id = str(body.get("user_id") or "").strip()
+        if not url or len(url) > 1800 or (user_id and not re.fullmatch(r"\d{17,20}", user_id)):
+            return jsonify({"error": "Ungültiger Link oder ungültige Mitglieds-ID."}), 400
+        try:
+            if request.method == "POST":
+                from bot.core.supabase_client import get_service_supabase
+                _allow_exact_link(server_id, user_id, url, str(session["user"].get("id", "web")), get_service_supabase())
+            else:
+                from bot.core.supabase_client import get_service_supabase
+                get_service_supabase().table("link_protection_exact_allow").delete().eq("server_id", server_id).eq("user_id", user_id).eq("url", url).execute()
+            return jsonify({"ok": True})
+        except Exception:
+            return jsonify({"error": "Freigabe konnte nicht gespeichert werden."}), 500
 
     @app.route("/api/setup/linkprotection/<server_id>/platform-channels", methods=["POST"])
     @login_required

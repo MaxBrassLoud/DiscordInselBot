@@ -32,8 +32,11 @@ logger = get_logger("link_protection")
 # deliberately excluding e-mail addresses (the negative lookbehind for @).
 # Final punctuation is removed by _normalise_url rather than by this pattern.
 URL_PATTERN = re.compile(
-    r"(?<![\w@])(?:https?://|www\.)[^\s<>\[\]{}\"']+"
-    r"|(?<![\w@])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}(?::\d{1,5})?(?:/[^\s<>\[\]{}\"']*)?",
+    r"(?<![\w@.-])(?:https?://|www\.)[^\s<>\[\]{}\"']+"
+    r"|(?<![\w@.-])(?:[^\W_](?:[^\W_]|-){0,61}[^\W_]|[^\W_])\."
+    r"(?:(?:[^\W_](?:[^\W_]|-){0,61}[^\W_]|[^\W_])\.)*"
+    r"(?:[a-z\u0080-\uffff]{2,63}|xn--[a-z0-9-]{2,59})(?::\d{1,5})?"
+    r"(?:[/?#][^\s<>\[\]{}\"']*)?(?![\w-])",
     re.IGNORECASE,
 )
 
@@ -66,17 +69,10 @@ def _get_link_config(server_id: str) -> dict:
 
 
 def _set_link_config(server_id: str, data: dict):
-    """Setzt die Link-Protection-Konfiguration für einen Server."""
-    sb = get_supabase()
-    existing = sb.table("link_protection_config") \
-        .select("server_id") \
-        .eq("server_id", server_id) \
-        .execute()
-    if existing.data:
-        sb.table("link_protection_config").update(data) \
-            .eq("server_id", server_id).execute()
-    else:
-        sb.table("link_protection_config").insert(data).execute()
+    """Save configuration for the specified guild."""
+    get_supabase().table("link_protection_config").upsert(
+        {**data, "server_id": server_id}, on_conflict="server_id"
+    ).execute()
 
 
 def _get_allowed_links(server_id: str) -> List[dict]:
@@ -217,6 +213,7 @@ def _set_user_allowed_until(server_id: str, user_id: str, allowed_until: Optiona
             sb.table("link_protection_user_allow").insert(data).execute()
     except Exception as e:
         logger.error(f"[link_protection] _set_user_allowed_until: {e}")
+        raise
 
 
 def _remove_user_allow(server_id: str, user_id: str):
@@ -290,16 +287,30 @@ def _normalise_url(value: str) -> Tuple[str, str]:
     value = _strip_url_punctuation(str(value or ""))
     if not value or any(char.isspace() for char in value):
         return "", ""
-    parsed = urlparse(value if "://" in value else f"//{value}")
-    if parsed.scheme and parsed.scheme.lower() not in {"http", "https"}:
-        return "", ""
     try:
+        # Reject schemes without // and credentials in URLs.
+        if re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", value) and not re.match(r"^https?://", value, re.I):
+            return "", ""
+        parsed = urlparse(value if "://" in value else f"//{value}")
+        if parsed.scheme and parsed.scheme.lower() not in {"http", "https"}:
+            return "", ""
+        if parsed.username is not None or parsed.password is not None:
+            return "", ""
         host = (parsed.hostname or "").rstrip(".").encode("idna").decode("ascii").lower()
         # Accessing .port validates malformed and out-of-range port values.
-        _ = parsed.port
+        port = parsed.port
+        if port is not None and port != (443 if parsed.scheme.lower() == "https" else 80):
+            return "", ""
     except (UnicodeError, ValueError):
         return "", ""
     if not host or len(host) > 253 or any(not label or len(label) > 63 for label in host.split(".")):
+        return "", ""
+    if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", label) for label in host.split(".")):
+        return "", ""
+    # Do not let an allowed path prefix cover traversal outside that prefix.
+    from urllib.parse import unquote
+    decoded_path = unquote(parsed.path)
+    if "\\" in decoded_path or any(part in {".", ".."} for part in decoded_path.split("/")):
         return "", ""
     path = parsed.path.rstrip("/")
     return host, path
@@ -325,26 +336,69 @@ def _is_allowed_url(url: str, allowed_links: List[dict], channel_id: str, user_i
     return False
 
 
+def _exact_url(value: str) -> str:
+    """Canonical web URL including query and fragment for single-link grants."""
+    from urllib.parse import urlsplit, urlunsplit
+    value = _strip_url_punctuation(value)
+    host, _ = _normalise_url(value)
+    if not host:
+        return ""
+    parsed = urlsplit(value if "://" in value else "https://" + value)
+    return urlunsplit((parsed.scheme.lower(), host, parsed.path or "/", parsed.query, parsed.fragment))
+
+
+def _get_exact_links(server_id: str, user_id: str) -> set[str]:
+    rows = (get_supabase().table("link_protection_exact_allow").select("url")
+            .eq("server_id", server_id).in_("user_id", ["", user_id]).execute().data or [])
+    return {row["url"] for row in rows}
+
+
+def _allow_exact_link(server_id: str, user_id: str, url: str, moderator_id: str, client=None):
+    canonical = _exact_url(url)
+    if not canonical:
+        raise ValueError("Ungültiger Link")
+    (client or get_supabase()).table("link_protection_exact_allow").upsert(
+        {"server_id": server_id, "user_id": user_id, "url": canonical, "created_by": moderator_id},
+        on_conflict="server_id,user_id,url",
+    ).execute()
+
+
+def _platform_parts(url: str) -> tuple[str, list[str]]:
+    host, path = _normalise_url(url)
+    return host, [part for part in path.split("/") if part]
+
+
 def _extract_youtube_channel(url: str) -> Optional[str]:
-    """Extrahiert die YouTube-Kanal-ID oder den Handle aus einer URL."""
-    host, _ = _normalise_url(url)
-    if host not in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
+    """Accept only explicit channel URLs on a genuine YouTube host."""
+    host, parts = _platform_parts(url)
+    if host not in {"youtube.com", "www.youtube.com", "m.youtube.com"} or not parts:
         return None
-    match = YOUTUBE_CHANNEL_PATTERN.search(url)
-    if match:
-        return _normalise_platform_channel("youtube", match.group(1))
-    return None
+    if parts[0].startswith("@"):
+        channel = parts[0][1:]
+    elif parts[0].lower() in {"channel", "c", "user"} and len(parts) >= 2:
+        channel = parts[1]
+    else:
+        return None
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", channel):
+        return None
+    return _normalise_platform_channel("youtube", channel)
 
 
 def _extract_twitch_channel(url: str) -> Optional[str]:
-    """Extrahiert den Twitch-Kanal aus einer URL."""
-    host, _ = _normalise_url(url)
-    if host not in {"twitch.tv", "www.twitch.tv", "m.twitch.tv", "clips.twitch.tv"}:
+    """Accept channel pages and explicit video listings, never clip IDs."""
+    host, parts = _platform_parts(url)
+    if host not in {"twitch.tv", "www.twitch.tv", "m.twitch.tv"} or not parts:
         return None
-    match = TWITCH_CHANNEL_PATTERN.search(url)
-    if match:
-        return _normalise_platform_channel("twitch", match.group(1))
-    return None
+    if parts[0].lower() in {"directory", "videos", "downloads", "settings", "search", "subscriptions", "inventory", "p"}:
+        return None
+    if len(parts) > 1 and parts[1].lower() not in {"videos", "clips", "about", "schedule"}:
+        return None
+    if len(parts) > 2:
+        return None
+    channel = parts[0]
+    if not re.fullmatch(r"[a-zA-Z0-9_]{1,25}", channel):
+        return None
+    return _normalise_platform_channel("twitch", channel)
 
 
 def _normalise_platform_channel(platform: str, channel_id: str) -> str:
@@ -358,8 +412,7 @@ def _normalise_platform_channel(platform: str, channel_id: str) -> str:
 # ── Views für den Link-Approval-Workflow ───────────────────────────────────
 
 class LinkApprovalView(discord.ui.View):
-    """View für den Link-Approval-Workflow im Moderation-Channel."""
-
+    """Moderator actions for one blocked URL."""
     def __init__(self, server_id: str, user_id: str, url: str, original_message: discord.Message):
         super().__init__(timeout=300)
         self.server_id = server_id
@@ -367,105 +420,83 @@ class LinkApprovalView(discord.ui.View):
         self.url = url
         self.original_message = original_message
         self.completed = False
+        self._lock = asyncio.Lock()
 
-    @discord.ui.button(label="⏳ Für User temporär freischalten", style=discord.ButtonStyle.primary)
-    async def temp_allow_user(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not has_admin_rights(interaction):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        modal = TempAllowModal(self.server_id, self.user_id, self.url, interaction.message, self)
-        await interaction.response.send_modal(modal)
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if not interaction.guild or not has_admin_rights(interaction):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return False
+        return True
 
-    @discord.ui.button(label="🔓 User dauerhaft freischalten", style=discord.ButtonStyle.success)
-    async def permanent_allow_user(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not has_admin_rights(interaction):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        await self._handle_approval(interaction, allowed_until=None)
+    @discord.ui.button(label="Diesen Link für Mitglied", style=discord.ButtonStyle.success)
+    async def allow_exact(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._apply(interaction, "allow_exact", self.user_id)
 
-    @discord.ui.button(label="🌐 Link für jeden freischalten", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Diesen Link für alle", style=discord.ButtonStyle.secondary)
     async def allow_for_all(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not has_admin_rights(interaction):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        _add_allowed_link(self.server_id, self.url, str(interaction.user.id))
-        _log_action(self.server_id, "allow_global", self.user_id, self.url, str(interaction.user.id))
-        await interaction.response.send_message(f"✅ Link `{self.url}` wurde für alle freigegeben.", ephemeral=True)
-        await self._finish(interaction)
+        await self._apply(interaction, "allow_exact", "")
 
-    @discord.ui.button(label="❌ Ablehnen", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Mitglied zeitweise", style=discord.ButtonStyle.primary)
+    async def temp_allow_user(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(TempAllowModal(self, interaction.message))
+
+    @discord.ui.button(label="Mitglied dauerhaft", style=discord.ButtonStyle.secondary)
+    async def permanent_allow_user(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._apply(interaction, "allow_user")
+
+    @discord.ui.button(label="Ablehnen", style=discord.ButtonStyle.danger)
     async def deny(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not has_admin_rights(interaction):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        _log_action(self.server_id, "deny", self.user_id, self.url, str(interaction.user.id))
-        await interaction.response.send_message(f"❌ Link `{self.url}` wurde abgelehnt.", ephemeral=True)
-        await self._finish(interaction)
+        await self._apply(interaction, "deny")
 
-    async def _handle_approval(
-        self,
-        interaction: discord.Interaction,
-        allowed_until: Optional[datetime],
-        approval_message: Optional[discord.Message] = None,
-    ):
-        _set_user_allowed_until(self.server_id, self.user_id, allowed_until)
-        _log_action(self.server_id, "allow_user", self.user_id, self.url, str(interaction.user.id))
-        await interaction.response.send_message(
-            f"✅ User <@{self.user_id}> kann jetzt Links senden."
-            + (f" bis <t:{int(allowed_until.timestamp())}:F>" if allowed_until else " (unbegrenzt)"),
-            ephemeral=True
-        )
-        await self._finish(interaction, approval_message)
-
-    async def _finish(self, interaction: discord.Interaction, approval_message: Optional[discord.Message] = None):
-        if self.completed:
-            return
-        # A modal-submit interaction has no message of its own.  Its parent
-        # approval message is passed explicitly by TempAllowModal.
-        message = approval_message or interaction.message
-        if message is None:
-            logger.error("[link_protection] Freigabe-Nachricht nicht verfügbar")
-            return
-        self.completed = True
-        embed = message.embeds[0] if message.embeds else discord.Embed(
-            title="Link-Freigabe abgeschlossen",
-            description=f"Link: {self.url}\nUser: <@{self.user_id}>",
-            color=discord.Color.green()
-        )
-        for child in self.children:
-            child.disabled = True
-        await message.edit(embed=embed, view=self)
-        self.stop()
+    async def _apply(self, interaction, action, scope=None, until=None, approval_message=None):
+        async with self._lock:
+            if self.completed:
+                await interaction.response.send_message("Diese Anfrage wurde bereits bearbeitet.", ephemeral=True)
+                return
+            await interaction.response.defer(ephemeral=True)
+            try:
+                if action == "allow_exact":
+                    await asyncio.to_thread(_allow_exact_link, self.server_id, scope, self.url, str(interaction.user.id))
+                elif action == "allow_user":
+                    await asyncio.to_thread(_set_user_allowed_until, self.server_id, self.user_id, until)
+                await asyncio.to_thread(_log_action, self.server_id, action, self.user_id, self.url, str(interaction.user.id))
+            except Exception:
+                logger.exception("[link_protection] Freigabe konnte nicht gespeichert werden")
+                await interaction.followup.send("Freigabe konnte nicht gespeichert werden. Datenbank prüfen.", ephemeral=True)
+                return
+            self.completed = True
+            for child in self.children:
+                child.disabled = True
+            message = approval_message or interaction.message
+            if message:
+                try:
+                    await message.edit(view=self)
+                except discord.HTTPException:
+                    logger.warning("[link_protection] Freigabeansicht konnte nicht aktualisiert werden")
+            self.stop()
+            await interaction.followup.send("Anfrage bearbeitet.", ephemeral=True)
 
 
-class TempAllowModal(discord.ui.Modal, title="Temporäre Freischaltung"):
-    duration = discord.ui.TextInput(
-        label="Dauer (in Minuten)",
-        placeholder="z.B. 30",
-        required=True,
-        max_length=6
-    )
+class TempAllowModal(discord.ui.Modal, title="Temporäre Freigabe"):
+    duration = discord.ui.TextInput(label="Dauer in Minuten", placeholder="z. B. 30", max_length=4)
 
-    def __init__(self, server_id: str, user_id: str, url: str, message: discord.Message, parent_view: LinkApprovalView):
+    def __init__(self, parent_view, message):
         super().__init__()
-        self.server_id = server_id
-        self.user_id = user_id
-        self.url = url
-        self.message = message
         self.parent_view = parent_view
+        self.message = message
 
     async def on_submit(self, interaction: discord.Interaction):
+        if not interaction.guild or not has_admin_rights(interaction):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return
         try:
             minutes = int(self.duration.value)
+            if not 1 <= minutes <= 1440:
+                raise ValueError
         except ValueError:
-            await interaction.response.send_message("❌ Bitte eine gültige Zahl eingeben.", ephemeral=True)
+            await interaction.response.send_message("Bitte 1 bis 1440 Minuten eingeben.", ephemeral=True)
             return
-        if minutes < 1 or minutes > 1440:
-            await interaction.response.send_message("❌ Bitte zwischen 1 und 1440 Minuten.", ephemeral=True)
-            return
-
-        allowed_until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
-        await self.parent_view._handle_approval(interaction, allowed_until, self.message)
+        await self.parent_view._apply(interaction, "allow_user", until=datetime.now(timezone.utc) + timedelta(minutes=minutes), approval_message=self.message)
 
 
 # ── Cog ────────────────────────────────────────────────────────────────────
@@ -728,6 +759,13 @@ class LinkProtectionCog(commands.Cog):
         if message.author.bot or not message.guild:
             return
 
+        # Most messages contain no links. Avoid any database requests for them.
+        urls = URL_PATTERN.findall(message.content)
+        if not urls:
+            return
+        if message.author.guild_permissions.administrator:
+            return
+
         server_id = str(message.guild.id)
         # The Supabase client is synchronous.  Keep slow database I/O off the
         # Discord event loop so a temporary database slowdown does not stall
@@ -742,9 +780,11 @@ class LinkProtectionCog(commands.Cog):
             if str(message.channel.id) in allowed_ids:
                 return
 
-        urls = URL_PATTERN.findall(message.content)
-        if not urls:
-            return
+        try:
+            exact_links = await asyncio.to_thread(_get_exact_links, server_id, str(message.author.id))
+        except Exception:
+            logger.exception("[link_protection] Einzel-Link-Freigaben nicht verfügbar")
+            exact_links = set()
 
         allowed_links, whitelisted_yt, whitelisted_tw, user_is_allowed, allowed_role_ids = await asyncio.gather(
             asyncio.to_thread(_get_allowed_links, server_id),
@@ -755,11 +795,10 @@ class LinkProtectionCog(commands.Cog):
         )
         role_is_allowed = any(str(role.id) in allowed_role_ids for role in getattr(message.author, "roles", ()))
 
-        if message.author.guild_permissions.administrator:
-            return
-
         blocked_url = None
         for url in urls:
+            if _exact_url(url) in exact_links:
+                continue
             if _is_allowed_url(url, allowed_links, str(message.channel.id), str(message.author.id)):
                 continue
 
@@ -829,9 +868,20 @@ class LinkProtectionCog(commands.Cog):
                         logger.warning("[link_protection] Moderationslog konnte nicht gesendet werden: %s", e)
 
     @commands.Cog.listener()
-    async def on_message_edit(self, before: discord.Message, after: discord.Message):
-        if before.content != after.content:
-            await self.on_message(after)
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        # Raw events also cover messages absent from Discord's message cache.
+        if not payload.guild_id or "content" not in payload.data:
+            return
+        if payload.cached_message and payload.cached_message.content == payload.data["content"]:
+            return
+        channel = self.bot.get_channel(payload.channel_id)
+        if channel is None:
+            return
+        try:
+            message = await channel.fetch_message(payload.message_id)
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            return
+        await self.on_message(message)
 
 
 # ── View: Link blockiert (DM) ─────────────────────────────────────────────
