@@ -1375,9 +1375,9 @@ class _DeleteConfirmView(discord.ui.View):
     @discord.ui.button(label="✅ Ja, löschen", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.stop()
-        await interaction.response.defer(ephemeral=True)
+        # The interaction channel is about to be deleted; acknowledge first.
+        await interaction.response.edit_message(content="Der Kanal wird geloescht.", embed=None, view=None)
         await _delete_vc_channels(interaction.guild, self.vc_row)
-        await interaction.followup.send("✅ Kanal wurde gelöscht.", ephemeral=True)
 
     @discord.ui.button(label="❌ Abbrechen", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button):

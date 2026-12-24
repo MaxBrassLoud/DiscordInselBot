@@ -4,6 +4,8 @@ import base64
 import io
 import json
 import os
+import errno
+import time
 import zipfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -14,6 +16,29 @@ from bot.core.supabase_client import get_supabase
 from bot.utils.logger import get_logger
 
 logger = get_logger("database_backup")
+
+
+def _temporary_resource_error(exc: BaseException) -> bool:
+    seen = set()
+    while exc and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, OSError) and exc.errno in (errno.EAGAIN, errno.EINTR):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+def _store_backup(sb, payload):
+    # Upsert makes retries safe if the response was lost after the write.
+    for attempt in range(3):
+        try:
+            sb.table("database_backups").upsert(payload, on_conflict="filename").execute()
+            return
+        except Exception as exc:
+            if attempt == 2 or not _temporary_resource_error(exc):
+                raise
+            logger.warning("[backup] Temporärer Ressourcenfehler, Versuch %s/3", attempt + 1)
+            time.sleep(2 ** attempt)
 
 DEFAULT_TABLES = [
     "applications",
@@ -509,21 +534,7 @@ def create_database_backup(
 
     sb = get_supabase()
     try:
-        existing = (
-            sb.table("database_backups")
-            .select("id")
-            .eq("filename", filename)
-            .execute()
-        )
-        if existing.data:
-            (
-                sb.table("database_backups")
-                .update(payload)
-                .eq("filename", filename)
-                .execute()
-            )
-        else:
-            sb.table("database_backups").insert(payload).execute()
+        _store_backup(sb, payload)
     except Exception as exc:
         logger.error(
             f"[backup] Backup konnte nicht in DB gespeichert werden: "
