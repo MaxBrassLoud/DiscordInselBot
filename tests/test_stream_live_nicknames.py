@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 from bot.features.stream_notifications import service
 from bot.features.stream_notifications.manager import StreamAccountManager
+from bot.utils import status_nicknames
 
 
 class Member:
@@ -28,6 +29,7 @@ class LiveNicknameTests(unittest.IsolatedAsyncioTestCase):
         self.states = {}
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(status_nicknames, "_wait_state", return_value=None))
         self.stack.enter_context(patch.object(
             StreamAccountManager, "get_live_nickname_state",
             side_effect=lambda guild, user: self.states.get((guild, user)),

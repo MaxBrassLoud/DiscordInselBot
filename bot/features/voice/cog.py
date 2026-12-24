@@ -1,49 +1,4 @@
-"""
-features/voice/cog.py
-=====================
-Voice Channel Creator – dynamische Voice-Kanäle on demand.
-
-WARTERAUM-LOGIK:
-  - TEAM-Rollen (allowed_role_ids):
-      • Haben connect=True auf dem Hauptkanal → können direkt beitreten
-      • Können aber auch in den Warteraum gehen und eine Anfrage stellen
-      • Beim Ablehnen: nur Kick aus dem Warteraum, KEIN Block, können
-        weiterhin in den Warteraum und in den Hauptkanal
-  - BEREITS ANGENOMMENE User (haben access_role):
-      • Werden beim Betreten des Warteraums direkt in den Hauptkanal verschoben
-  - GESPERRTE User (in rejected_user_ids mit Ablauf-Zeit):
-      • Werden aus dem Warteraum gekickt solange die Sperre aktiv ist
-      • Nach Ablauf der Sperre können sie wieder anfragen
-  - GEBANNTE User (in banned_user_ids):
-      • Werden aus dem Warteraum dauerhaft gekickt
-      • Können nicht in den Hauptkanal beitreten
-      • Nur Besitzer/Team kann bannen/entbannen
-  - NORMALE User:
-      • Müssen den Warteraum nutzen und eine Anfrage stellen
-      • Beim Ablehnen: Kick + Sperre für festgelegten Zeitraum
-        (Standard: 5 Minuten, konfigurierbar vom Kanalbesitzer via Button)
-
-DISCONNECT-WHITELIST-ENTFERNUNG:
-  Wenn ein User per Discord-Disconnect (Moderator/Besitzer trennt Verbindung)
-  aus dem Hauptkanal entfernt wird:
-    • Zugangs-Rolle wird entzogen (Whitelist-Entfernung)
-    • User wird für die konfigurierte reject_duration_minutes gesperrt
-
-SPERR-FORMAT in rejected_user_ids:
-  Statt reiner User-IDs wird ein JSON-String gespeichert:
-  [{"user_id": "...", "until": "2026-04-22T15:00:00+00:00"}, ...]
-
-BAN-FORMAT in banned_user_ids:
-  [{"user_id": "...", "banned_by": "...", "banned_at": "ISO-Timestamp"}, ...]
-
-NEUE DB-SPALTEN (einmalig ausführen):
-    ALTER TABLE voice_channels
-        ADD COLUMN IF NOT EXISTS rejected_user_ids JSONB DEFAULT '[]';
-    ALTER TABLE voice_channels
-        ADD COLUMN IF NOT EXISTS reject_duration_minutes INTEGER DEFAULT 5;
-    ALTER TABLE voice_channels
-        ADD COLUMN IF NOT EXISTS banned_user_ids JSONB DEFAULT '[]';
-"""
+"""Voice Creator: dynamic channels, access controls and inline waiting."""
 
 from __future__ import annotations
 
@@ -215,7 +170,8 @@ def _remove_reject(vc_id: int, vc_row: dict, user_id: str):
 
 def _get_reject_duration(vc_row: dict) -> int:
     """Gibt die konfigurierte Sperr-Dauer in Minuten zurück (Standard: 5)."""
-    return int(vc_row.get("reject_duration_minutes") or 5)
+    value = vc_row.get("reject_duration_minutes")
+    return int(value) if value is not None else 5
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -280,6 +236,10 @@ def _can_manage(member: discord.Member, vc_row: dict, cfg: dict) -> bool:
         return True
     allowed = set(_parse_role_ids(cfg.get("allowed_role_ids", "")))
     return bool(allowed & {str(r.id) for r in member.roles})
+
+
+def _can_transfer_host(member, vc_row):
+    return member.guild_permissions.administrator or str(member.id) == vc_row["owner_id"]
 
 
 def _is_team_member(member: discord.Member, cfg: dict) -> bool:
@@ -384,65 +344,97 @@ async def _revoke_access(guild: discord.Guild, member: discord.Member, access_ro
 # PANEL EMBED
 # ══════════════════════════════════════════════════════════════════════════════
 
-def _build_panel_embed(vc_row: dict, guild: discord.Guild) -> discord.Embed:
-    owner   = guild.get_member(int(vc_row["owner_id"]))
-    is_open = vc_row.get("is_open", True)
-    limit   = vc_row.get("user_limit", 0)
-    reject_minutes = _get_reject_duration(vc_row)
+def _wait_timestamp(value):
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        stamp = int(dt.timestamp())
+        return f"wartet seit <t:{stamp}:f> · <t:{stamp}:R>"
+    except (AttributeError, ValueError, OverflowError):
+        return "wartet auf Freigabe"
 
+
+def _add_member_fields(embed, vc_row, guild):
+    from .inline_wait import channel_waiters
+
+    channel = guild.get_channel(int(vc_row["main_channel_id"]))
+    members = list(channel.members) if channel else []
+    waiting = {}
+    if not vc_row.get("is_open", True):
+        try:
+            waiting = {str(row["user_id"]): row.get("created_at")
+                       for row in channel_waiters(guild.id, vc_row["main_channel_id"])}
+        except Exception:
+            logger.exception("[voice] Wartende konnten nicht geladen werden.")
+    lines = []
+    for member in sorted(members, key=lambda m: (str(m.id) not in waiting, m.display_name.casefold())):
+        uid = str(member.id)
+        if uid in waiting:
+            lines.append(f"🟠 {member.mention} · {_wait_timestamp(waiting[uid])}")
+        else:
+            lines.append(f"• {member.mention}")
+    chunks, chunk = [], ""
+    for line in lines:
+        if chunk and len(chunk) + len(line) + 1 > 1024:
+            chunks.append(chunk)
+            chunk = ""
+        chunk += ("\n" if chunk else "") + line
+    if chunk:
+        chunks.append(chunk)
+    if not chunks:
+        chunks = ["Niemand im Kanal"]
+    if len(chunks) > 5:
+        chunks[4] = chunks[4][:990] + "\n… weitere Mitglieder"
+    for index, value in enumerate(chunks[:5]):
+        embed.add_field(name=f"Mitglieder ({len(members)})" if index == 0 else "Mitglieder (Fortsetzung)",
+                        value=value, inline=False)
+
+
+def _build_panel_embed(vc_row: dict, guild: discord.Guild) -> discord.Embed:
+    is_open = vc_row.get("is_open", True)
+    limit = vc_row.get("user_limit", 0)
     embed = discord.Embed(
-        title="🎙️ Kanal-Steuerung",
+        title="Voice-Kanalsteuerung",
+        description="Nutze **Verwalten** für weitere Einstellungen.",
         color=discord.Color.green() if is_open else discord.Color.blurple(),
     )
-    embed.add_field(
-        name="👑 Besitzer",
-        value=owner.mention if owner else f"<@{vc_row['owner_id']}>",
-        inline=True,
-    )
-    embed.add_field(
-        name="🔒 Modus",
-        value="🔓 Öffentlich" if is_open else "🔒 Privat",
-        inline=True,
-    )
+    embed.add_field(name="Besitzer", value=f"<@{vc_row['owner_id']}>", inline=True)
+    embed.add_field(name="Modus", value="Öffentlich" if is_open else "Privat", inline=True)
     if is_open:
-        embed.add_field(
-            name="👥 Limit",
-            value=f"{limit} Personen" if limit > 0 else "Kein Limit",
-            inline=True,
-        )
-    if not is_open:
-        ban_count = len(_get_ban_list(vc_row))
-        embed.add_field(name="Whitelist", value=f"{len(_whitelist_ids(vc_row))} Mitglieder", inline=True)
-        embed.add_field(
-            name="⏳ Warteraum",
-            value=f"<#{vc_row['wait_channel_id']}>" if vc_row.get("wait_channel_id") else "*–*",
-            inline=False,
-        )
-        embed.add_field(
-            name="⛔ Sperr-Dauer",
-            value=f"{reject_minutes} Minuten bei Ablehnung",
-            inline=True,
-        )
-        embed.add_field(
-            name="🚫 Gebannte User",
-            value=str(ban_count) if ban_count > 0 else "Keine",
-            inline=True,
-        )
-        embed.add_field(
-            name="ℹ️ Hinweis",
-            value=(
-                "Nur angenommene Mitglieder können beitreten. "
-                "Team-Mitglieder können direkt in den Hauptkanal oder über den Warteraum anfragen."
-            ),
-            inline=False,
-        )
-    embed.set_footer(text="Nur Besitzer und berechtigte Rollen können die Buttons nutzen.")
+        embed.add_field(name="Limit", value=str(limit) if limit else "Kein Limit", inline=True)
+    else:
+        embed.add_field(name="Whitelist", value=str(len(_whitelist_ids(vc_row))), inline=True)
+        embed.add_field(name="Kanalbanns", value=str(len(_get_ban_list(vc_row))), inline=True)
+        embed.add_field(name="Sperrdauer", value=f"{_get_reject_duration(vc_row)} Minuten", inline=True)
+        embed.add_field(name="Zugang", value="Anfragen werden direkt im Kanal bearbeitet.", inline=False)
+    _add_member_fields(embed, vc_row, guild)
+    embed.set_footer(text="Steuerung für Besitzer und berechtigte Rollen")
     return embed
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# SPERR-DAUER MODAL
-# ══════════════════════════════════════════════════════════════════════════════
+_panel_locks = {}
+
+
+async def _refresh_voice_panel(guild, channel_id):
+    async with _panel_locks.setdefault((guild.id, str(channel_id)), asyncio.Lock()):
+        await _refresh_voice_panel_locked(guild, channel_id)
+
+
+async def _refresh_voice_panel_locked(guild, channel_id):
+    row = await asyncio.to_thread(_get_vc_by_main, str(channel_id))
+    if not row or not row.get("panel_message_id"):
+        return
+    channel = guild.get_channel(int(channel_id))
+    if not channel:
+        return
+    try:
+        message = await channel.fetch_message(int(row["panel_message_id"]))
+        embed = await asyncio.to_thread(_build_panel_embed, row, guild)
+        await message.edit(embed=embed, view=VoicePanelView())
+    except discord.HTTPException:
+        logger.warning("[voice] Kontrollnachricht konnte nicht aktualisiert werden: %s", channel_id)
+
 
 class _RejectDurationModal(discord.ui.Modal, title="Sperr-Dauer festlegen"):
     duration = discord.ui.TextInput(
@@ -853,6 +845,10 @@ class _WhitelistView(discord.ui.View):
                     except discord.HTTPException:
                         logger.warning("[voice] Mitglied konnte nicht getrennt werden.")
             await asyncio.to_thread(_set_whitelist, fresh, ids)
+            if action == "add":
+                cog = interaction.client.get_cog("VoiceCog")
+                if cog:
+                    await cog.waiting.release_member(member, self.channel_id)
             channel = guild.get_channel(int(self.channel_id))
             if channel and fresh.get("panel_message_id"):
                 try:
@@ -871,8 +867,41 @@ class _WhitelistView(discord.ui.View):
 
 
 class VoicePanelView(discord.ui.View):
-    def __init__(self):
+    def __init__(self, *, compact=True):
         super().__init__(timeout=None)
+        for item in list(self.children):
+            keep = {"vpc_toggle_private", "vpc_manage"} if compact else {
+                "vpc_whitelist", "vpc_kick_user", "vpc_ban_user",
+                "vpc_user_limit", "vpc_reject_duration", "vpc_delete_channel", "vpc_transfer_host",
+            }
+            if item.custom_id not in keep:
+                self.remove_item(item)
+
+    @discord.ui.button(label="Verwalten", style=discord.ButtonStyle.secondary,
+                       custom_id="vpc_manage", row=0)
+    async def manage(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cfg = _get_config(str(interaction.guild_id))
+        row = _get_vc_by_main(str(interaction.channel_id))
+        if not cfg or not row or not _can_manage(interaction.user, row, cfg):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            "Wähle eine Einstellung für deinen Kanal.",
+            view=_VoiceManageMenu(row.get("is_open", True), _can_transfer_host(interaction.user, row)),
+            ephemeral=True
+        )
+
+    @discord.ui.button(label="Host übergeben", style=discord.ButtonStyle.secondary,
+                       custom_id="vpc_transfer_host", row=2)
+    async def transfer_host(self, interaction: discord.Interaction, button: discord.ui.Button):
+        row = _get_vc_by_main(str(interaction.channel_id))
+        if not row or not _can_transfer_host(interaction.user, row):
+            await interaction.response.send_message("Nur der Host oder Server-Admins dürfen übergeben.", ephemeral=True)
+            return
+        await interaction.response.send_message(
+            "Wähle ein Mitglied aus diesem Sprachkanal als neuen Host.",
+            view=_HostSelectView(str(interaction.channel_id)), ephemeral=True
+        )
 
     @discord.ui.button(
         label="Whitelist",
@@ -904,174 +933,17 @@ class VoicePanelView(discord.ui.View):
             logger.error(f"[vpc] Panel-Refresh: {e}")
 
     @discord.ui.button(
-        label="🔒 Privat / 🔓 Öffentlich",
+        label="Privat / Öffentlich",
         style=discord.ButtonStyle.primary,
         custom_id="vpc_toggle_private",
         row=0,
     )
     async def toggle_private(self, interaction: discord.Interaction, button: discord.ui.Button):
-        cfg    = _get_config(str(interaction.guild_id))
-        vc_row = _get_vc_by_main(str(interaction.channel_id))
-        if not cfg or not vc_row:
-            await interaction.response.send_message("❌ Kanal nicht gefunden.", ephemeral=True)
+        cog = interaction.client.get_cog("VoiceCog")
+        if not cog:
+            await interaction.response.send_message("Voice Creator nicht verfuegbar.", ephemeral=True)
             return
-        if not _can_manage(interaction.user, vc_row, cfg):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-
-        channel_key = str(interaction.channel_id)
-        lock = _get_toggle_lock(channel_key)
-
-        if lock.locked():
-            await interaction.response.send_message(
-                "⏳ Der Kanal wird gerade umgestellt – bitte einen Moment warten.",
-                ephemeral=True,
-            )
-            return
-
-        async with lock:
-            vc_row = _get_vc_by_main(channel_key)
-            if not vc_row:
-                await interaction.response.send_message("❌ Kanal nicht mehr gefunden.", ephemeral=True)
-                return
-
-            current_is_open = vc_row.get("is_open", True)
-            new_open = not current_is_open
-            _update_vc(vc_row["id"], {"is_open": new_open})
-            await interaction.response.defer(ephemeral=True)
-
-            guild   = interaction.guild
-            main_ch = guild.get_channel(int(vc_row["main_channel_id"]))
-            if not main_ch:
-                _update_vc(vc_row["id"], {"is_open": current_is_open})
-                await interaction.followup.send("❌ Voice-Kanal nicht gefunden.", ephemeral=True)
-                return
-
-            owner = guild.get_member(int(vc_row["owner_id"]))
-
-            if new_open:
-                # ── Auf öffentlich stellen ────────────────────────────────────
-                try:
-                    await main_ch.set_permissions(guild.default_role, view_channel=True, connect=True)
-                except discord.Forbidden:
-                    logger.warning("[voice] toggle→öffentlich: Forbidden")
-
-                if vc_row.get("wait_channel_id"):
-                    wait_ch = guild.get_channel(int(vc_row["wait_channel_id"]))
-                    if wait_ch:
-                        try:
-                            await wait_ch.delete(reason="Kanal auf öffentlich gestellt")
-                        except Exception:
-                            pass
-
-                await _delete_access_role(guild, vc_row.get("access_role_id"))
-                _update_vc(vc_row["id"], {
-                    "is_open": True,
-                    "wait_channel_id": None,
-                    "access_role_id": None,
-                })
-                msg = "🔓 Kanal ist jetzt öffentlich."
-
-            else:
-                # ── Auf privat stellen ────────────────────────────────────────
-                access_role = await _create_access_role(guild, main_ch.name)
-                if not access_role:
-                    _update_vc(vc_row["id"], {"is_open": True})
-                    await interaction.followup.send(
-                        "❌ Konnte Zugangs-Rolle nicht erstellen. Bot braucht **Manage Roles**.",
-                        ephemeral=True,
-                    )
-                    return
-
-                new_overwrites = {
-                    guild.default_role: discord.PermissionOverwrite(
-                        view_channel=True, connect=False,
-                    ),
-                    access_role: discord.PermissionOverwrite(
-                        view_channel=True, connect=True,
-                    ),
-                    guild.me: discord.PermissionOverwrite(
-                        view_channel=True, connect=True, move_members=True, manage_channels=True,
-                    ),
-                }
-                if owner:
-                    new_overwrites[owner] = discord.PermissionOverwrite(
-                        view_channel=True, connect=True, move_members=True, manage_channels=True,
-                    )
-                for rid in _parse_role_ids(cfg.get("allowed_role_ids", "")):
-                    role = guild.get_role(int(rid))
-                    if role:
-                        new_overwrites[role] = discord.PermissionOverwrite(
-                            view_channel=True, connect=True, move_members=True,
-                        )
-
-                try:
-                    await main_ch.edit(overwrites=new_overwrites, sync_permissions=False)
-                except discord.Forbidden:
-                    await _delete_access_role(guild, str(access_role.id))
-                    _update_vc(vc_row["id"], {"is_open": True})
-                    await interaction.followup.send("❌ Konnte Kanal-Berechtigungen nicht setzen.", ephemeral=True)
-                    return
-
-                for m in main_ch.members:
-                    if m.id != guild.me.id:
-                        await _grant_access(guild, m, str(access_role.id))
-                for uid in _whitelist_ids(vc_row):
-                    member = guild.get_member(int(uid))
-                    if member and not _is_banned(vc_row, uid) and member.id != guild.me.id:
-                        await _grant_access(guild, member, str(access_role.id))
-
-                owner_display = owner.display_name if owner else "Kanal"
-                wait_overwrites = {
-                    guild.default_role: discord.PermissionOverwrite(
-                        view_channel=True, connect=True, speak=False, send_messages=False,
-                    ),
-                    guild.me: discord.PermissionOverwrite(
-                        view_channel=True, connect=True, move_members=True, manage_channels=True,
-                    ),
-                    access_role: discord.PermissionOverwrite(
-                        view_channel=True, connect=True,
-                    ),
-                }
-                if owner:
-                    wait_overwrites[owner] = discord.PermissionOverwrite(
-                        view_channel=True, connect=False,
-                    )
-                for rid in _parse_role_ids(cfg.get("allowed_role_ids", "")):
-                    role = guild.get_role(int(rid))
-                    if role:
-                        wait_overwrites[role] = discord.PermissionOverwrite(
-                            view_channel=True, connect=True, speak=False,
-                        )
-
-                try:
-                    wait_ch = await guild.create_voice_channel(
-                        name=f"⏳ Warteraum – {owner_display}",
-                        category=main_ch.category,
-                        overwrites=wait_overwrites,
-                        reason="Voice Creator – Kanal auf privat gestellt",
-                    )
-                except discord.Forbidden:
-                    await _delete_access_role(guild, str(access_role.id))
-                    _update_vc(vc_row["id"], {"is_open": True})
-                    await interaction.followup.send("❌ Konnte Warteraum nicht erstellen.", ephemeral=True)
-                    return
-
-                _update_vc(vc_row["id"], {
-                    "is_open": False,
-                    "wait_channel_id": str(wait_ch.id),
-                    "access_role_id": str(access_role.id),
-                    "user_limit": 0,
-                })
-                msg = (
-                    "🔒 Kanal ist jetzt privat.\n"
-                    "• Team-Mitglieder können direkt beitreten oder über den Warteraum anfragen.\n"
-                    "• Neue Mitglieder müssen den Warteraum nutzen."
-                )
-
-            vc_row = _get_vc_by_main(channel_key)
-            await self._refresh_panel(interaction, vc_row)
-            await interaction.followup.send(msg, ephemeral=True)
+        await cog.waiting.toggle_private(interaction)
 
     @discord.ui.button(
         label="👟 User kicken",
@@ -1243,6 +1115,131 @@ class VoicePanelView(discord.ui.View):
 # KICK SELECT VIEW
 # ══════════════════════════════════════════════════════════════════════════════
 
+class _HostSelectView(discord.ui.View):
+    def __init__(self, channel_id):
+        super().__init__(timeout=180)
+        self.channel_id = channel_id
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Neuen Host auswählen", min_values=1, max_values=1)
+    async def select_host(self, interaction, select):
+        guild = interaction.guild
+        row = _get_vc_by_main(self.channel_id)
+        target = guild.get_member(int(interaction.data["values"][0])) if guild else None
+        channel = guild.get_channel(int(self.channel_id)) if guild else None
+        if not row or not _can_transfer_host(interaction.user, row):
+            await interaction.response.send_message("Keine Berechtigung.", ephemeral=True)
+            return
+        if not target or target.bot or not channel or target not in channel.members or str(target.id) == row["owner_id"]:
+            await interaction.response.send_message("Bitte ein anderes Mitglied dieses Sprachkanals wählen.", ephemeral=True)
+            return
+        await interaction.response.edit_message(
+            content=f"Host-Rechte an {target.mention} übergeben?",
+            view=_HostConfirmView(self.channel_id, target.id),
+        )
+
+
+class _HostConfirmView(discord.ui.View):
+    def __init__(self, channel_id, target_id):
+        super().__init__(timeout=90)
+        self.channel_id, self.target_id = channel_id, target_id
+
+    @discord.ui.button(label="Übergabe bestätigen", style=discord.ButtonStyle.success)
+    async def confirm(self, interaction, button):
+        await interaction.response.defer(ephemeral=True)
+        guild = interaction.guild
+        if not guild:
+            await interaction.followup.send("Server nicht gefunden.", ephemeral=True)
+            return
+        async with _get_toggle_lock(self.channel_id):
+            row = await asyncio.to_thread(_get_vc_by_main, self.channel_id)
+            channel = guild.get_channel(int(self.channel_id))
+            target = guild.get_member(self.target_id)
+            if not row or not _can_transfer_host(interaction.user, row):
+                await interaction.followup.send("Keine Berechtigung zur Übergabe.", ephemeral=True)
+                return
+            if not channel or not target or target.bot or target not in channel.members or str(target.id) == row["owner_id"]:
+                await interaction.followup.send("Der neue Host muss im Sprachkanal sein.", ephemeral=True)
+                return
+            if _is_banned(row, str(target.id)):
+                await interaction.followup.send("Das Mitglied ist für diesen Kanal gebannt.", ephemeral=True)
+                return
+            other = await asyncio.to_thread(_get_vc_by_owner, str(guild.id), str(target.id))
+            if other and other["id"] != row["id"]:
+                await interaction.followup.send("Dieses Mitglied besitzt bereits einen Voice-Kanal.", ephemeral=True)
+                return
+            previous = guild.get_member(int(row["owner_id"]))
+            target_before = channel.overwrites_for(target)
+            previous_before = channel.overwrites_for(previous) if previous else None
+            previous_had_role = bool(previous and _has_access_role(previous, row))
+            try:
+                permissions = channel.overwrites_for(target)
+                permissions.view_channel = permissions.connect = permissions.speak = True
+                permissions.send_messages = permissions.move_members = permissions.manage_channels = True
+                await channel.set_permissions(target, overwrite=permissions, reason="Voice Creator - Host-Übergabe")
+                if previous:
+                    if not row.get("is_open", True) and row.get("access_role_id") and not previous_had_role:
+                        if not await _grant_access(guild, previous, row["access_role_id"]):
+                            raise RuntimeError("Zugangsrolle konnte nicht vergeben werden")
+                    await channel.set_permissions(previous, overwrite=None, reason="Voice Creator - Host-Übergabe")
+                await asyncio.to_thread(_update_vc, row["id"], {"owner_id": str(target.id)})
+            except Exception:
+                logger.exception("[voice] Host-Übergabe fehlgeschlagen")
+                try:
+                    await channel.set_permissions(target, overwrite=target_before)
+                    if previous:
+                        await channel.set_permissions(previous, overwrite=previous_before)
+                        if not previous_had_role and row.get("access_role_id"):
+                            await _revoke_access(guild, previous, row["access_role_id"])
+                except discord.HTTPException:
+                    logger.exception("[voice] Berechtigungen konnten nicht zurückgesetzt werden")
+                await interaction.followup.send("Übergabe fehlgeschlagen. Kanalrechte bitte prüfen.", ephemeral=True)
+                return
+            cog = interaction.client.get_cog("VoiceCog")
+            if cog:
+                await cog.waiting.release_member(target, self.channel_id)
+            await _refresh_voice_panel(guild, self.channel_id)
+            self.stop()
+            await interaction.followup.send(f"{target.mention} ist jetzt Host.", ephemeral=True)
+
+    @discord.ui.button(label="Abbrechen", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction, button):
+        self.stop()
+        await interaction.response.edit_message(content="Übergabe abgebrochen.", view=None)
+
+
+class _VoiceManageMenu(discord.ui.View):
+    def __init__(self, is_open, allow_transfer=False):
+        super().__init__(timeout=180)
+        self.source = VoicePanelView(compact=False)
+        labels = {
+            "vpc_whitelist": "Whitelist",
+            "vpc_kick_user": "Mitglied entfernen",
+            "vpc_ban_user": "Bannen / Entbannen",
+            "vpc_user_limit": "Personenlimit",
+            "vpc_reject_duration": "Sperrdauer",
+            "vpc_delete_channel": "Kanal löschen",
+            "vpc_transfer_host": "Host übergeben",
+        }
+        for item in self.source.children:
+            if is_open and item.custom_id in {"vpc_whitelist", "vpc_ban_user", "vpc_reject_duration"}:
+                continue
+            if not is_open and item.custom_id == "vpc_user_limit":
+                continue
+            if item.custom_id == "vpc_transfer_host" and not allow_transfer:
+                continue
+            button = discord.ui.Button(
+                label=labels[item.custom_id],
+                style=discord.ButtonStyle.danger if item.custom_id == "vpc_delete_channel"
+                else discord.ButtonStyle.secondary,
+            )
+
+            async def invoke(interaction, original=item):
+                await original.callback(interaction)
+
+            button.callback = invoke
+            self.add_item(button)
+
+
 class _KickSelectView(discord.ui.View):
     def __init__(self, members: list[discord.Member], channel: discord.VoiceChannel, vc_row: dict, is_private: bool):
         super().__init__(timeout=60)
@@ -1392,145 +1389,6 @@ class _DeleteConfirmView(discord.ui.View):
 
 # ══════════════════════════════════════════════════════════════════════════════
 # WARTERAUM-ANFRAGE VIEW
-# ══════════════════════════════════════════════════════════════════════════════
-
-class WaitingRoomRequestView(discord.ui.View):
-    def __init__(
-        self,
-        requester: discord.Member,
-        main_ch: discord.VoiceChannel,
-        wait_ch: discord.VoiceChannel,
-        vc_row: dict,
-        cfg: dict,
-        is_team: bool = False,
-    ):
-        super().__init__(timeout=120)
-        self.requester = requester
-        self.main_ch   = main_ch
-        self.wait_ch   = wait_ch
-        self.vc_row    = vc_row
-        self.cfg       = cfg
-        self.is_team   = is_team
-        self._done     = False
-
-    def _still_waiting(self) -> bool:
-        return (
-            self.requester.voice is not None
-            and self.requester.voice.channel is not None
-            and self.requester.voice.channel.id == self.wait_ch.id
-        )
-
-    @discord.ui.button(label="✅ Annehmen", style=discord.ButtonStyle.success)
-    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not _can_manage(interaction.user, self.vc_row, self.cfg):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        if self._done:
-            await interaction.response.send_message("ℹ️ Bereits bearbeitet.", ephemeral=True)
-            return
-        self._done = True
-        self.stop()
-
-        access_role_id = self.vc_row.get("access_role_id")
-        if access_role_id and not self.is_team:
-            await _grant_access(interaction.guild, self.requester, access_role_id)
-
-        if self._still_waiting():
-            try:
-                await self.requester.move_to(self.main_ch)
-            except Exception as e:
-                logger.error(f"[accept] move_to: {e}")
-
-        for item in self.children:
-            item.disabled = True
-        await interaction.response.edit_message(
-            embed=discord.Embed(
-                title=f"✅ {self.requester.display_name} wurde angenommen",
-                description=(
-                    "Zugang gewährt und in den Kanal verschoben."
-                    if not self.is_team
-                    else "Team-Mitglied in den Kanal verschoben."
-                ),
-                color=discord.Color.green(),
-            ),
-            view=self,
-        )
-
-    @discord.ui.button(label="❌ Ablehnen", style=discord.ButtonStyle.danger)
-    async def deny(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not _can_manage(interaction.user, self.vc_row, self.cfg):
-            await interaction.response.send_message("❌ Keine Berechtigung.", ephemeral=True)
-            return
-        if self._done:
-            await interaction.response.send_message("ℹ️ Bereits bearbeitet.", ephemeral=True)
-            return
-        self._done = True
-        self.stop()
-
-        if self._still_waiting():
-            try:
-                await self.requester.move_to(None)
-            except Exception as e:
-                logger.error(f"[deny] move_to: {e}")
-
-        if self.is_team:
-            description = (
-                f"**{self.requester.display_name}** wurde aus dem Warteraum entfernt.\n"
-                "Als Team-Mitglied kann er/sie weiterhin direkt in den Kanal beitreten."
-            )
-            color = discord.Color.orange()
-        else:
-            fresh = _get_vc_by_main(str(self.vc_row["main_channel_id"]))
-            target_row = fresh if fresh else self.vc_row
-            duration = _get_reject_duration(target_row)
-
-            if duration > 0:
-                _add_reject(target_row["id"], target_row, str(self.requester.id), duration)
-                duration_text = f"für **{duration} Minute{'n' if duration != 1 else ''}**"
-                description = (
-                    f"**{self.requester.display_name}** wurde abgelehnt und "
-                    f"{duration_text} aus dem Warteraum gesperrt."
-                )
-                try:
-                    await self.requester.send(embed=discord.Embed(
-                        title="❌ Zugangsanfrage abgelehnt",
-                        description=(
-                            f"Deine Anfrage für den Voice-Kanal wurde abgelehnt.\n"
-                            f"Du kannst in {duration} Minute{'n' if duration != 1 else ''} erneut anfragen."
-                        ),
-                        color=discord.Color.red(),
-                    ))
-                except discord.Forbidden:
-                    pass
-            else:
-                description = f"**{self.requester.display_name}** wurde abgelehnt."
-
-            color = discord.Color.red()
-
-        for item in self.children:
-            item.disabled = True
-        await interaction.response.edit_message(
-            embed=discord.Embed(
-                title=f"❌ {self.requester.display_name} abgelehnt",
-                description=description,
-                color=color,
-            ),
-            view=self,
-        )
-
-    async def on_timeout(self):
-        if self._done:
-            return
-        self._done = True
-        if not self.is_team and self._still_waiting():
-            try:
-                await self.requester.move_to(None)
-            except Exception:
-                pass
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# KANAL ERSTELLEN
 # ══════════════════════════════════════════════════════════════════════════════
 
 async def _create_voice_channels(
@@ -1911,7 +1769,9 @@ class _TimeoutModal(discord.ui.Modal, title="Leerlauf-Timeout festlegen"):
 
 class VoiceCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
+        from .inline_wait import InlineWaitingRoom
         self.bot = bot
+        self.waiting = InlineWaitingRoom()
         self.cleanup_task.start()
 
     def cog_unload(self):
@@ -1919,9 +1779,13 @@ class VoiceCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self):
+        from .inline_wait import InlineRequestView
+        self.bot.add_view(InlineRequestView(self.waiting))
         self.bot.add_view(VoicePanelView())
         for guild in self.bot.guilds:
             try:
+                await self.waiting.migrate_legacy(guild)
+                await self.waiting.recover(guild)
                 rows = await asyncio.to_thread(_get_all_vcs, str(guild.id))
                 for row in rows:
                     channel = guild.get_channel(int(row["main_channel_id"]))
@@ -1929,11 +1793,8 @@ class VoiceCog(commands.Cog):
                         continue
                     try:
                         panel = await channel.fetch_message(int(row["panel_message_id"]))
-                        if not any(
-                            getattr(component, "custom_id", None) == "vpc_whitelist"
-                            for action_row in panel.components for component in action_row.children
-                        ):
-                            await panel.edit(embed=_build_panel_embed(row, guild), view=VoicePanelView())
+                        await panel.edit(embed=await asyncio.to_thread(_build_panel_embed, row, guild),
+                                         view=VoicePanelView())
                     except discord.HTTPException:
                         logger.warning("[voice] Kanalpanel konnte nicht aktualisiert werden: %s", channel.id)
             except Exception:
@@ -1958,196 +1819,34 @@ class VoiceCog(commands.Cog):
         await self.voice_setup.callback(self, interaction)
 
     @commands.Cog.listener()
-    async def on_voice_state_update(
-        self,
-        member: discord.Member,
-        before: discord.VoiceState,
-        after: discord.VoiceState,
-    ):
-        server_id     = str(member.guild.id)
-        guild         = member.guild
-        cfg           = _get_config(server_id)
+    async def on_voice_state_update(self, member, before, after):
+        if before.channel == after.channel:
+            return
+        guild = member.guild
+        await self.waiting.channel_changed(member, before, after)
+        for channel in (before.channel, after.channel):
+            if channel:
+                await _refresh_voice_panel(guild, channel.id)
+        cfg = await asyncio.to_thread(_get_config, str(guild.id))
         if not cfg:
             return
-
-        creator_ch_id = cfg.get("channel_id")
-
-        # ── 1. Erstell-Kanal betreten ─────────────────────────────────────────
-        if after.channel and str(after.channel.id) == creator_ch_id:
-            creator_role_ids = set(_parse_role_ids(cfg.get("creator_role_ids", "")))
-            if creator_role_ids:
-                user_role_ids = {str(r.id) for r in member.roles}
-                if not (member.guild_permissions.administrator or creator_role_ids & user_role_ids):
-                    try:
-                        await member.move_to(None)
-                    except Exception:
-                        pass
-                    try:
-                        await member.send(embed=discord.Embed(
-                            title="❌ Keine Berechtigung",
-                            description="Du hast nicht die nötige Rolle um einen eigenen Voice-Kanal zu erstellen.",
-                            color=discord.Color.red(),
-                        ))
-                    except discord.Forbidden:
-                        pass
-                    return
+        creator_id = cfg.get("channel_id")
+        if after.channel and str(after.channel.id) == creator_id:
+            roles = set(_parse_role_ids(cfg.get("creator_role_ids", "")))
+            if roles and not (member.guild_permissions.administrator or roles & {str(r.id) for r in member.roles}):
+                try:
+                    await member.move_to(None)
+                    await member.send("Du hast keine Berechtigung, einen Voice-Kanal zu erstellen.")
+                except discord.HTTPException:
+                    pass
+                return
             await _create_voice_channels(guild=guild, member=member, cfg=cfg, bot=self.bot)
             return
-
-        # ── 2. Warteraum betreten ─────────────────────────────────────────────
-        if after.channel and str(after.channel.id) != creator_ch_id:
-            vc_row = _get_vc_by_wait(str(after.channel.id))
-            if vc_row:
-                await self._handle_waitroom_join(guild, member, vc_row, cfg)
-
-        # ── 3. Hauptkanal verlassen → Empty-Check ──────────────────────────────
-        #
-        # after.channel is None bedeutet auch, dass ein User den Voice-Kanal
-        # selbst verlassen hat. Deshalb darf hier keine Sperre gesetzt werden.
-        # Explizite Kicks/Bans über das Panel entziehen Rollen und setzen Sperren
-        # direkt im jeweiligen Button-Handler.
-        #
-        if before.channel and str(before.channel.id) != creator_ch_id:
-            vc_row = _get_vc_by_main(str(before.channel.id))
-            if vc_row:
-                await self._check_empty(guild, vc_row)
-                return
-
-            # Warteraum verlassen
-            vc_row = _get_vc_by_wait(str(before.channel.id))
-            if vc_row:
-                await self._check_empty(guild, vc_row)
-
-    async def _handle_waitroom_join(
-        self, guild: discord.Guild, member: discord.Member, vc_row: dict, cfg: dict
-    ):
-        main_ch = guild.get_channel(int(vc_row["main_channel_id"]))
-        wait_ch = guild.get_channel(int(vc_row["wait_channel_id"]))
-        if not main_ch or not wait_ch:
-            return
-
-        # ── Kanalbesitzer / can_manage → direkt in den Hauptkanal ────────────
-        if _can_manage(member, vc_row, cfg):
-            try:
-                await member.move_to(main_ch)
-            except Exception as e:
-                logger.error(f"[waitroom manage auto-join] {e}")
-            return
-
-        # ── Bereits angenommene User (haben access_role) → direkt weiterleiten
-        uid = str(member.id)
-        whitelisted_access = False
-        if (uid in _whitelist_ids(vc_row) and not _is_banned(vc_row, uid)
-                and vc_row.get("access_role_id") and not _has_access_role(member, vc_row)):
-            whitelisted_access = await _grant_access(guild, member, vc_row["access_role_id"])
-        if ((whitelisted_access or _has_access_role(member, vc_row)) and not _is_banned(vc_row, uid)
-                and not _is_rejected(vc_row, uid)):
-            try:
-                await member.move_to(main_ch)
-            except Exception as e:
-                logger.error(f"[waitroom access_role re-join] {e}")
-            return
-
-        # ── Gebannte User → sofort kicken ─────────────────────────────────────
-        if _is_banned(vc_row, str(member.id)):
-            try:
-                await member.move_to(None)
-            except Exception as e:
-                logger.error(f"[waitroom banned kick] {e}")
-            try:
-                main_ch_name = main_ch.name if main_ch else "Voice-Kanal"
-                await member.send(embed=discord.Embed(
-                    title="🚫 Zugang dauerhaft gesperrt",
-                    description=(
-                        f"Du bist aus dem Voice-Kanal **{main_ch_name}** gebannt.\n"
-                        "Du kannst den Warteraum nicht nutzen."
-                    ),
-                    color=discord.Color.dark_red(),
-                ))
-            except discord.Forbidden:
-                pass
-            return
-
-        # ── Aktuell gesperrte User → sofort kicken ───────────────────────────
-        if _is_rejected(vc_row, str(member.id)):
-            remaining = _get_reject_remaining(vc_row, str(member.id))
-            try:
-                await member.move_to(None)
-            except Exception as e:
-                logger.error(f"[waitroom rejected kick] {e}")
-            try:
-                if remaining:
-                    minutes = int(remaining.total_seconds() // 60) + 1
-                    time_text = f"Noch ca. **{minutes} Minute{'n' if minutes != 1 else ''}**."
-                else:
-                    time_text = ""
-                await member.send(embed=discord.Embed(
-                    title="🚫 Zugang gesperrt",
-                    description=(
-                        f"Du wurdest aus dem Warteraum von **{main_ch.name}** entfernt.\n"
-                        f"Deine Anfrage wurde kürzlich abgelehnt. {time_text}"
-                    ),
-                    color=discord.Color.red(),
-                ))
-            except discord.Forbidden:
-                pass
-            return
-
-        # ── Team-Mitglieder → Warteraum erlaubt, optionale Anfrage ───────────
-        if _is_team_member(member, cfg):
-            embed = discord.Embed(
-                title="🔔 Team-Anfrage aus dem Warteraum",
-                description=(
-                    f"**{member.mention}** (`{member.display_name}`) "
-                    f"wartet im Warteraum und möchte in **{main_ch.name}**.\n\n"
-                    f"ℹ️ Als Team-Mitglied kann er/sie auch direkt beitreten."
-                ),
-                color=discord.Color.blue(),
-            )
-            embed.set_thumbnail(url=member.display_avatar.url)
-            try:
-                await main_ch.send(
-                    embed=embed,
-                    view=WaitingRoomRequestView(
-                        requester=member,
-                        main_ch=main_ch,
-                        wait_ch=wait_ch,
-                        vc_row=vc_row,
-                        cfg=cfg,
-                        is_team=True,
-                    ),
-                )
-            except Exception as e:
-                logger.error(f"[waitroom team request] {e}")
-            return
-
-        # ── Normale User → automatische Anfrage ──────────────────────────────
-        embed = discord.Embed(
-            title="🔔 Beitrittsanfrage",
-            description=(
-                f"**{member.mention}** (`{member.display_name}`) "
-                f"möchte dem Kanal **{main_ch.name}** beitreten."
-            ),
-            color=discord.Color.orange(),
-        )
-        embed.set_thumbnail(url=member.display_avatar.url)
-        reject_minutes = _get_reject_duration(vc_row)
-        footer = f"Ablehnen sperrt den User für {reject_minutes} Minuten · Timeout: 2 Minuten"
-        embed.set_footer(text=footer)
-        try:
-            await main_ch.send(
-                embed=embed,
-                view=WaitingRoomRequestView(
-                    requester=member,
-                    main_ch=main_ch,
-                    wait_ch=wait_ch,
-                    vc_row=vc_row,
-                    cfg=cfg,
-                    is_team=False,
-                ),
-            )
-        except Exception as e:
-            logger.error(f"[waitroom normal request] {e}")
+        for channel in (before.channel, after.channel):
+            if channel:
+                row = await asyncio.to_thread(_get_vc_by_main, str(channel.id))
+                if row:
+                    await self._check_empty(guild, row)
 
     async def _check_empty(self, guild: discord.Guild, vc_row: dict):
         main_ch = guild.get_channel(int(vc_row["main_channel_id"]))
