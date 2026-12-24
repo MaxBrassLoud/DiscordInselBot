@@ -3,94 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Datenschutz und Impressum - Insel Bot</title>
-  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
-  <style>
-    .legal-archive header, .legal-archive main, .legal-archive footer { max-width:980px; margin:0 auto; padding:clamp(24px,5vw,56px) 20px; }
-    .legal-archive header { padding-bottom:28px; }
-    .legal-archive nav { display:flex; gap:8px; flex-wrap:wrap; margin-top:22px; }
-    .legal-archive nav a { padding:8px 11px; border:1px solid var(--border); border-radius:9px; color:var(--text2); font-size:.8rem; font-weight:650; text-decoration:none; }
-    .legal-archive nav a:hover { color:var(--primary); border-color:var(--primary); }
-    .legal-archive h1 { max-width:16ch; margin:0 0 12px; font-size:clamp(2rem,6vw,4rem); line-height:1.04; letter-spacing:-.055em; }
-    .legal-archive h2 { margin:0 0 12px; font-size:1.05rem; letter-spacing:-.02em; }
-    .legal-archive .sub { max-width:720px; color:var(--muted-text); }
-    .legal-archive .grid { display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:16px; }
-    .legal-archive section { grid-column:span 6; margin:0; padding:22px; background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow); }
-    .legal-archive .full { grid-column:1 / -1; }
-    .legal-archive .placeholder { border-color:rgb(0 140 69 / .32); background:var(--green-g3); }
-    .legal-archive footer { color:var(--muted-text); font-size:.78rem; }
-    @media (max-width:620px) { .legal-archive section { grid-column:span 12; } }
-  </style>
+  <title>Rechtliche Informationen – Insel Bot</title>
 </head>
-<body class="legal-archive">
-  <header>
-    <h1>Datenschutz und Impressum</h1>
-    <p class="sub">Eigenstaendiges Artefakt fuer den Insel Bot. Die Platzhalter muessen vor der Veroeffentlichung durch echte Betreiber-, Kontakt-, Hosting- und Auftragsverarbeitungsdaten ersetzt werden.</p>
-    <nav>
-      <a href="#datenschutz">Datenschutz</a>
-      <a href="#impressum">Impressum</a>
-    </nav>
-  </header>
-
+<body>
   <main>
-    <section class="placeholder full">
-      <h2>Auszufuellende Betreiberangaben</h2>
-      <p>Name/Organisation: MaxBrassLoud / Die Insel</p>
-      <p>Anschrift: Bitte vollstaendige Betreiberadresse eintragen</p>
-      <p>E-Mail: Bitte Kontakt-E-Mail eintragen</p>
-      <p>Stand: 21.05.2026</p>
-    </section>
-
-    <div class="grid" id="datenschutz">
-      <section class="full">
-        <h2>Datenschutzerklaerung</h2>
-        <p>Diese Website verarbeitet technische Zugriffsdaten, Discord-OAuth-Daten und funktionsbezogene Bot-Daten, soweit dies fuer Login, Dashboard, Tickets, Bewerbungen, Abstimmungen, Moderation und Sicherheit erforderlich ist.</p>
-      </section>
-      <section>
-        <h2>Datenarten</h2>
-        <ul>
-          <li>IP-Adresse, Zeitpunkt, angefragte URL, Browser- und Server-Logdaten</li>
-          <li>Discord-ID, Benutzername, Anzeigename, Avatar-URL und Rolleninformationen</li>
-          <li>Ticket-, Bewerbungs-, Abstimmungs-, Minecraft-Namen- und Moderationsdaten</li>
-        </ul>
-      </section>
-      <section>
-        <h2>Zwecke</h2>
-        <p>Betrieb des Discord-Bots, Zugriffskontrolle, Bearbeitung von Tickets und Bewerbungen, Durchfuehrung von Abstimmungen, Missbrauchsschutz und technische Sicherheit.</p>
-      </section>
-      <section>
-        <h2>Dienste</h2>
-        <p>Die Anwendung kann Discord, Supabase und den jeweiligen Hosting-Anbieter einbinden. Eine Weitergabe erfolgt nur, soweit sie fuer Betrieb oder rechtliche Pflichten erforderlich ist.</p>
-      </section>
-      <section>
-        <h2>Rechte</h2>
-        <p>Betroffene Personen koennen Auskunft, Berichtigung, Loeschung, Einschraenkung, Datenuebertragbarkeit und Widerspruch verlangen. Es besteht ein Beschwerderecht bei einer Datenschutzaufsichtsbehoerde.</p>
-      </section>
-    </div>
-
-    <div class="grid" id="impressum">
-      <section class="full">
-        <h2>Impressum gemaess § 5 DDG</h2>
-        <p>MaxBrassLoud / Die Insel<br>Bitte vollstaendige Betreiberadresse eintragen</p>
-      </section>
-      <section>
-        <h2>Kontakt</h2>
-        <p>E-Mail: Bitte Kontakt-E-Mail eintragen<br>Telefon: Nicht angegeben</p>
-      </section>
-      <section>
-        <h2>Verantwortlich fuer Inhalte</h2>
-        <p>MaxBrassLoud<br>Bitte vollstaendige Betreiberadresse eintragen</p>
-      </section>
-      <section>
-        <h2>Haftung</h2>
-        <p>Die Inhalte werden mit Sorgfalt erstellt. Fuer externe Links sind ausschliesslich die jeweiligen Anbieter verantwortlich.</p>
-      </section>
-    </div>
+    <h1>Rechtliche Informationen</h1>
+    <ul>
+      <li><a href="{{ url_for('privacy_policy') }}">Datenschutzerklärung</a></li>
+      <li><a href="{{ url_for('imprint') }}">Impressum</a></li>
+      <li><a href="{{ url_for('contact') }}">Kontaktformular</a></li>
+    </ul>
   </main>
-
-  <footer>
-    <p class="sub">Hinweis: Dieses Artefakt ist eine technische Vorlage und keine Rechtsberatung.</p>
-  </footer>
 </body>
 </html>

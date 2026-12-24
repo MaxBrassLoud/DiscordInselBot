@@ -173,7 +173,7 @@ def _validate_persistent_dashboard_session():
     database write on every page request while retaining the previous login
     behaviour.
     """
-    if request.path.startswith("/static/"):
+    if request.path.startswith("/static/") or request.path in {"/datenschutz", "/impressum", "/kontakt"}:
         return
     user = session.get("user")
     if not user:
@@ -224,7 +224,7 @@ def _validate_persistent_dashboard_session():
 @app.before_request
 def _bind_supabase_rls_context():
     """Bind the authenticated user's JWT before any route touches Supabase."""
-    if request.path.startswith("/static/"):
+    if request.path.startswith("/static/") or request.path in {"/datenschutz", "/impressum", "/kontakt"}:
         return
     # These routes deliberately use server-side capability checks (a voting or
     # feature token), not a dashboard Auth identity. Do not let an unrelated
@@ -3280,6 +3280,8 @@ register_voting_routes(
 
 from .legal_routes import register_legal_routes
 register_legal_routes(app)
+from .contact_routes import register_contact_routes
+register_contact_routes(app, get_bot_instance, MBL_ID)
 
 from .feature_setup_routes import register_feature_setup_routes
 register_feature_setup_routes(

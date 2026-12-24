@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kontakt – Insel Bot</title>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
+  <style>
+    .contact-form { display: grid; gap: 1rem; }
+    .contact-form label { display: grid; gap: .4rem; }
+    .contact-form input, .contact-form select, .contact-form textarea {
+      width: 100%; padding: .75rem; border: 1px solid var(--border);
+      border-radius: 9px; background: var(--surface); color: var(--text);
+      font: inherit; box-sizing: border-box;
+    }
+    .contact-form textarea { resize: vertical; }
+    .contact-form button { cursor: pointer; justify-self: start; }
+  </style>
+</head>
+<body class="legal-body">
+<div class="page-bg"><div class="bg-grid"></div><div class="bg-radial"></div></div>
+<nav class="home-nav">
+  <a href="{{ url_for('index') }}" class="nav-logo">Insel <span class="g">Bot</span></a>
+  <div class="nav-links">
+    <a class="nav-link" href="{{ url_for('privacy_policy') }}">Datenschutz</a>
+    <a class="nav-link" href="{{ url_for('imprint') }}">Impressum</a>
+    <a class="nav-cta" href="{{ url_for('index') }}">Startseite</a>
+  </div>
+</nav>
+<main class="legal-page">
+  <header class="legal-hero">
+    <div class="section-eyebrow">Insel Bot</div>
+    <h1 class="legal-title">Kontakt</h1>
+    <p class="legal-sub">Senden Sie ein Anliegen privat an den Betreiber.</p>
+  </header>
+  <section class="legal-content">
+    <article class="legal-section">
+      {% if sent %}
+        <p role="status">Ihre Nachricht wurde über Discord zugestellt.</p>
+        <a href="{{ url_for('contact') }}">Weitere Nachricht schreiben</a>
+      {% else %}
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        <form class="contact-form" method="post" action="{{ url_for('contact') }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Anliegen
+            <select name="topic" required>
+              {% for key, label in topics.items() %}
+                <option value="{{ key }}" {% if topic == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Nachricht
+            <textarea name="message" rows="7" maxlength="1500" required>{{ message }}</textarea>
+          </label>
+          <label>Rückkontakt (optional)
+            <input name="reply" maxlength="150" value="{{ reply }}" placeholder="E-Mail oder Discord-Benutzername">
+          </label>
+          <p>Die Nachricht wird als private Discord-DM weitergeleitet. Bitte keine Passwörter
+            oder besonders sensiblen Daten eingeben. Hinweise zur Verarbeitung stehen in der
+            <a href="{{ url_for('privacy_policy') }}">Datenschutzerklärung</a>.</p>
+          <button type="submit" class="btn-primary">Nachricht senden</button>
+        </form>
+      {% endif %}
+    </article>
+  </section>
+</main>
+<footer class="home-footer">
+  <div class="footer-brand">Insel <span>Bot</span></div>
+  <div class="footer-links">
+    <a href="{{ url_for('privacy_policy') }}">Datenschutz</a>
+    <a href="{{ url_for('imprint') }}">Impressum</a>
+  </div>
+</footer>
+</body>
+</html>

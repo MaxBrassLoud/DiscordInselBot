@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{{ 'Datenschutzerklaerung' if page == 'datenschutz' else 'Impressum' }} - Insel Bot</title>
-  <meta name="description" content="{{ 'Datenschutzerklaerung' if page == 'datenschutz' else 'Impressum' }} fuer den Insel Bot.">
+  <title>{{ 'Datenschutzerklärung' if page == 'datenschutz' else 'Impressum' }} - Insel Bot</title>
+  <meta name="description" content="{{ 'Datenschutzerklärung' if page == 'datenschutz' else 'Impressum' }} für den Insel Bot.">
   <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/main.css') }}">
 </head>
@@ -46,7 +46,7 @@
 <main class="legal-page">
   <header class="legal-hero">
     <div class="section-eyebrow">Insel Bot</div>
-    <h1 class="legal-title">{{ 'Datenschutzerklaerung' if page == 'datenschutz' else 'Impressum' }}</h1>
+    <h1 class="legal-title">{{ 'Datenschutzerklärung' if page == 'datenschutz' else 'Impressum' }}</h1>
     <p class="legal-sub">
       Stand: {{ details.last_updated }}
     </p>
@@ -56,6 +56,7 @@
     <aside class="legal-aside">
       <a class="{{ 'active' if page == 'datenschutz' else '' }}" href="{{ url_for('privacy_policy') }}">Datenschutz</a>
       <a class="{{ 'active' if page == 'impressum' else '' }}" href="{{ url_for('imprint') }}">Impressum</a>
+      <a href="{{ url_for('contact') }}">Kontakt</a>
     </aside>
 
     <div class="legal-content">
@@ -67,6 +68,13 @@
           {% endfor %}
         </article>
       {% endfor %}
+      <article class="legal-section">
+        <h2>Kontakt aufnehmen</h2>
+        <p><a href="{{ url_for('contact') }}">Privates Kontaktformular öffnen</a></p>
+        {% if details.email %}
+          <p><a href="mailto:{{ details.email }}">{{ details.email }}</a></p>
+        {% endif %}
+      </article>
     </div>
   </section>
 </main>
