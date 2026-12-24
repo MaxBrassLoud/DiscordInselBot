@@ -56,6 +56,9 @@ def build_segment(data):
 
 
 def build_message(data, segments, record_id=None):
+    message_format = data.get("format", "embed")
+    if message_format not in ("embed", "text"):
+        raise ValueError("Unbekanntes Nachrichtenformat.")
     if not isinstance(segments, list) or len(segments) > 25:
         raise ValueError("Eine Nachricht darf höchstens 25 Module enthalten.")
     result = {"title": _text(data, "title", 256, required=False),
@@ -70,6 +73,24 @@ def build_message(data, segments, record_id=None):
     footer = f"ID: {record_id}" if record_id else "ID: 9223372036854775807"
     total = len(result["title"]) + len(result["description"]) + len(footer)
     total += sum(len(s["name"]) + len(s["value"]) for s in result["segments"])
+    if message_format == "text":
+        result["format"] = "text"
+        if len(render_text(result)) > 2000:
+            raise ValueError("Eine Textnachricht darf höchstens 2.000 Zeichen enthalten.")
+        return result
+    result["format"] = "embed"
     if total > 6000:
         raise ValueError("Die gesamte Nachricht einschließlich Modulen und ID darf höchstens 6.000 Zeichen enthalten.")
     return result
+
+
+def render_text(data):
+    """Render the same editor fields as a regular Discord message."""
+    parts = []
+    if data.get("title"):
+        parts.append(f"**{data['title']}**")
+    if data.get("description"):
+        parts.append(data["description"])
+    for segment in data.get("segments", []):
+        parts.append(f"**{segment['name']}**\n{segment['value']}")
+    return "\n\n".join(parts)

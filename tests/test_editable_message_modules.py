@@ -8,7 +8,8 @@ import pytest
 from flask import Flask
 
 from bot.features.editable_messages.content import build_message, build_segment
-from bot.features.editable_messages.cog import _build_embed, _embed_data_from_message
+from bot.features.editable_messages.cog import _build_embed, _embed_data_from_message, message_payload
+from bot.features.editable_messages.content import render_text
 from bot.core.web_app.flask_app import editable_message_routes as routes
 
 
@@ -134,3 +135,35 @@ def test_invalid_modules_do_not_modify_discord_or_storage(client):
     message.edit.assert_not_called()
     channel.send.assert_not_called()
     assert len(row["embed_data"]["segments"]) == 4
+
+
+def test_text_format_round_trip_and_switch(client):
+    http, row, message, _ = client
+    response = http.post('/api/setup/editable-messages/12345', json={
+        "id": 7, "channel_id": "67890", "format": "text",
+        "title": "Plan", "description": "Start",
+        "segments": [{"type": "text", "name": "Ort", "value": "Spawn"}],
+    })
+    assert response.status_code == 200
+    payload = message.edit.call_args.kwargs
+    assert payload["content"] == "**Plan**\n\nStart\n\n**Ort**\nSpawn"
+    assert payload["embed"] is None
+    assert row["embed_data"]["format"] == "text"
+    response = http.post('/api/setup/editable-messages/12345', json={
+        "id": 7, "channel_id": "67890", "format": "embed",
+        "title": "Plan", "description": "Start",
+    })
+    assert response.status_code == 200
+    assert message.edit.call_args.kwargs["content"] is None
+    assert message.edit.call_args.kwargs["embed"].title == "Plan"
+    assert row["embed_data"]["segments"][0]["name"] == "Ort"
+
+
+def test_text_limit_and_invalid_format():
+    with pytest.raises(ValueError):
+        build_message({"format": "text", "description": "a" * 2001}, [])
+    with pytest.raises(ValueError):
+        build_message({"format": "other", "title": "Test"}, [])
+    data = build_message({"format": "text", "description": "a" * 2000}, [])
+    assert len(render_text(data)) == 2000
+    assert "embed" not in message_payload(data)

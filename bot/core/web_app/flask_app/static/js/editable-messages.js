@@ -5,6 +5,15 @@
   const labels = {text: 'Freitext', coordinates: 'Minecraft-Koordinaten', progress: 'Fortschrittsbalken', checklist: 'Material- / Aufgabenliste'};
   let loadedGuild = '', busy = false;
   const notice = message => { $('messageNotice').textContent = message; };
+  function updateFormat() {
+    const text = $('messageFormat').value === 'text';
+    $('colorField').hidden = text;
+    $('formatHint').textContent = text
+      ? 'Normaler Discord-Text. Titel und Modulnamen werden fett dargestellt. Maximal 2.000 Zeichen insgesamt.'
+      : 'Embed mit Farbe und formatierten Modulen. Maximal 6.000 Zeichen insgesamt.';
+  }
+  $('messageFormat').addEventListener('change', updateFormat);
+  updateFormat();
 
   function readModules() {
     return [...$('moduleList').children].map(card => {
@@ -76,12 +85,13 @@
   }
 
   function resetEditor() {
-    form.reset(); $('recordId').value = ''; renderModules([]);
+    form.reset(); $('recordId').value = ''; renderModules([]); updateFormat();
     submit.textContent = 'Nachricht senden'; $('cancelEdit').hidden = true;
   }
   function editMessage(message) {
     if (busy) return;
     const data = message.embed_data || {};
+    $('messageFormat').value = data.format || 'embed'; updateFormat();
     $('recordId').value = message.id;
     if (![...$('channelId').options].some(o => o.value === String(message.channel_id))) {
       $('channelId').add(new Option(`Bisheriger Kanal (${message.channel_id})`, message.channel_id));
@@ -110,7 +120,7 @@
       const row = document.createElement('div'); row.className = 'saved-message';
       const info = document.createElement('span'), title = document.createElement('strong'), detail = document.createElement('small');
       title.textContent = message.embed_data?.title || 'Ohne Titel';
-      detail.textContent = `ID ${message.id} · ${(message.embed_data?.segments || []).length} Module`;
+      detail.textContent = `ID ${message.id} · ${message.embed_data?.format === 'text' ? 'Text' : 'Embed'} · ${(message.embed_data?.segments || []).length} Module`;
       info.append(title, detail);
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'button button-secondary'; edit.textContent = 'Bearbeiten';
       edit.addEventListener('click', () => editMessage(message)); row.append(info, edit); $('messageList').append(row);
@@ -142,6 +152,7 @@
     event.preventDefault(); if (busy) return;
     if (!loadedGuild || loadedGuild !== $('guildId').value.trim()) { notice('Bitte den ausgewählten Server zuerst laden.'); return; }
     const payload = {id: $('recordId').value || null, channel_id: $('channelId').value,
+      format: $('messageFormat').value,
       title: $('embedTitle').value, description: $('embedDescription').value,
       color: parseInt($('embedColor').value.slice(1), 16), segments: readModules()};
     setBusy(true); notice('Speichere Nachricht …');

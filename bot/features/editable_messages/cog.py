@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.features.editable_messages.content import build_segment
+from bot.features.editable_messages.content import build_segment, render_text
 from bot.core.supabase_client import get_service_supabase
 from bot.utils.logger import get_logger
 
@@ -71,9 +71,24 @@ def _build_embed(data: dict, record_id: int | None = None) -> discord.Embed:
     return embed
 
 
+def message_payload(data: dict, record_id: int | None = None, *, editing: bool = False) -> dict:
+    """Build Discord arguments, clearing the previous format when editing."""
+    if data.get("format", "embed") == "text":
+        payload = {"content": render_text(data)}
+        if editing:
+            payload["embed"] = None
+    else:
+        payload = {"embed": _build_embed(data, record_id)}
+        if editing:
+            payload["content"] = None
+    payload["allowed_mentions"] = discord.AllowedMentions.none()
+    return payload
+
+
 def _embed_data_from_message(message: discord.Message, stored: dict | None) -> dict:
     if isinstance(stored, dict) and ("title" in stored or "segments" in stored or "description" in stored):
         return {
+            "format": stored.get("format", "embed"),
             "title": stored.get("title", ""),
             "description": stored.get("description", ""),
             "color": int(stored.get("color", EMBED_COLORS["Blau"])),
@@ -91,7 +106,7 @@ def _embed_data_from_message(message: discord.Message, stored: dict | None) -> d
                 for field in embed.fields
             ],
         }
-    return {"title": "", "description": message.content or "", "color": EMBED_COLORS["Blau"], "segments": []}
+    return {"format": "text", "title": "", "description": message.content or "", "color": EMBED_COLORS["Blau"], "segments": []}
 
 
 class HeaderModal(discord.ui.Modal):
@@ -279,7 +294,7 @@ class EmbedMessageEditor(discord.ui.View):
         super().__init__(timeout=900)
         self.bot = bot
         self.guild_id = guild_id
-        self.data = data or {"title": "", "description": "", "color": EMBED_COLORS["Blau"], "segments": []}
+        self.data = data or {"format": "embed", "title": "", "description": "", "color": EMBED_COLORS["Blau"], "segments": []}
         self.record_id = record_id
         self.channel_id = channel_id
 
@@ -343,6 +358,7 @@ class EmbedMessageEditor(discord.ui.View):
             footer += f" · ID: {self.record_id}"
         total_chars = len(self.data.get("title", "")) + len(self.data.get("description", ""))
         total_chars += sum(len(segment["name"]) + len(segment["value"]) for segment in self.data["segments"])
+        footer += " | Format: " + ("Text" if self.data.get("format") == "text" else "Embed")
         if total_chars + len(footer) <= 6000:
             embed.set_footer(text=footer)
         return embed
@@ -357,6 +373,11 @@ class EmbedMessageEditor(discord.ui.View):
         if selected:
             self.data["color"] = int(selected[0])
             self._refresh_color_select()
+        await interaction.response.edit_message(embed=self.preview_embed(), view=self)
+
+    @discord.ui.button(label="Format wechseln", style=discord.ButtonStyle.secondary, row=4)
+    async def toggle_format(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        self.data["format"] = "text" if self.data.get("format", "embed") == "embed" else "embed"
         await interaction.response.edit_message(embed=self.preview_embed(), view=self)
 
     async def _edit_segment(self, interaction: discord.Interaction) -> None:
@@ -410,7 +431,10 @@ class EmbedMessageEditor(discord.ui.View):
             return
         total_chars = len(self.data.get("title", "")) + len(self.data.get("description", ""))
         total_chars += sum(len(segment["name"]) + len(segment["value"]) for segment in self.data["segments"])
-        if total_chars > 6000:
+        if self.data.get("format") == "text" and len(render_text(self.data)) > 2000:
+            await interaction.response.send_message("Textnachrichten duerfen maximal 2.000 Zeichen enthalten.", ephemeral=True)
+            return
+        if self.data.get("format") != "text" and total_chars > 6000:
             await interaction.response.send_message(
                 "❌ Der gesamte Embed-Inhalt darf höchstens 6.000 Zeichen haben.", ephemeral=True,
             )
@@ -428,12 +452,11 @@ class EmbedMessageEditor(discord.ui.View):
             await interaction.followup.send("❌ Der ausgewählte Textkanal ist nicht erreichbar.", ephemeral=True)
             return
 
-        embed = _build_embed(self.data, self.record_id)
         supabase = get_service_supabase()
         now = datetime.now(timezone.utc).isoformat()
         try:
             if self.record_id is None:
-                message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                message = await channel.send(**message_payload(self.data))
                 record_id = None
                 try:
                     result = supabase.table("editable_messages").insert({
@@ -445,10 +468,8 @@ class EmbedMessageEditor(discord.ui.View):
                         "updated_by": str(interaction.user.id),
                     }).execute()
                     record_id = result.data[0]["id"]
-                    await message.edit(
-                        embed=_build_embed(self.data, record_id),
-                        allowed_mentions=discord.AllowedMentions.none(),
-                    )
+                    if self.data.get("format", "embed") == "embed":
+                        await message.edit(**message_payload(self.data, record_id, editing=True))
                 except Exception:
                     if record_id is not None:
                         try:
@@ -478,9 +499,9 @@ class EmbedMessageEditor(discord.ui.View):
                 return
 
             if channel.id == old_channel.id:
-                message = await old_message.edit(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                message = await old_message.edit(**message_payload(self.data, self.record_id, editing=True))
             else:
-                message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                message = await channel.send(**message_payload(self.data, self.record_id))
             try:
                 supabase.table("editable_messages").update({
                     "channel_id": str(channel.id),

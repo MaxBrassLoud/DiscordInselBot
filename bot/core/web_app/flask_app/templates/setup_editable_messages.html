@@ -8,6 +8,7 @@
   <style>
     .message-editor { max-width: 860px; }
     .message-editor .field { display:grid; gap:7px; margin:16px 0; }
+    .message-editor [hidden] { display:none !important; }
     .message-editor label { color:var(--text3); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; }
     .message-editor input,.message-editor select,.message-editor textarea { width:100%; padding:11px 13px; border:1px solid var(--border); border-radius:var(--r-sm); color:var(--text); background:var(--bg-surface); font:inherit; }
     .message-editor textarea { min-height:130px; resize:vertical; }
@@ -37,7 +38,9 @@
         <div class="field"><label for="guildId">Server-ID</label><input id="guildId" inputmode="numeric" placeholder="Discord-Server-ID" value="{{ request.args.get('server_id', '') }}"><button class="button button-secondary" id="loadMessages" type="button">Server laden</button></div>
         <form id="messageForm">
           <input type="hidden" id="recordId">
-          <div class="editor-grid"><div class="field"><label for="channelId">Zielkanal</label><select id="channelId" required><option value="">Zuerst Server laden</option></select></div><div class="field"><label for="embedColor">Embed-Farbe</label><input id="embedColor" type="color" value="#3498db"></div></div>
+          <div class="editor-grid"><div class="field"><label for="channelId">Zielkanal</label><select id="channelId" required><option value="">Zuerst Server laden</option></select></div><div class="field"><label for="messageFormat">Nachrichtenformat</label><select id="messageFormat"><option value="embed">Embed</option><option value="text">Normaler Text</option></select></div></div>
+          <div class="field" id="colorField"><label for="embedColor">Embed-Farbe</label><input id="embedColor" type="color" value="#3498db"></div>
+          <p id="formatHint" aria-live="polite"></p>
           <div class="field"><label for="embedTitle">Titel</label><input id="embedTitle" maxlength="256" placeholder="Optionaler Titel"></div>
           <div class="field"><label for="embedDescription">Beschreibung</label><textarea id="embedDescription" maxlength="4000" placeholder="Nachrichtentext"></textarea></div>
           <section aria-labelledby="moduleHeading">

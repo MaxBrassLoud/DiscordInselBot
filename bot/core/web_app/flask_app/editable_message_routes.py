@@ -9,7 +9,7 @@ import discord
 from flask import jsonify, render_template, request, session
 
 from bot.core.supabase_client import get_service_supabase
-from bot.features.editable_messages.cog import _build_embed
+from bot.features.editable_messages.cog import message_payload
 from bot.features.editable_messages.content import build_message
 
 
@@ -66,6 +66,8 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
         # Older clients omit segments: keep existing modules instead of deleting them.
         previous_segments = (record.get("embed_data") or {}).get("segments", []) if record else []
         try:
+            if record and "format" not in body:
+                body["format"] = (record.get("embed_data") or {}).get("format", "embed")
             data = build_message(body, body.get("segments", previous_segments), record_id)
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
@@ -88,9 +90,9 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
                 if old_message.author.id != bot.user.id:
                     raise ValueError("Nachricht gehört nicht mehr dem Bot")
                 if old_channel.id == channel.id:
-                    message = await old_message.edit(embed=_build_embed(data, int(record_id)), allowed_mentions=discord.AllowedMentions.none())
+                    message = await old_message.edit(**message_payload(data, int(record_id), editing=True))
                 else:
-                    message = await channel.send(embed=_build_embed(data, int(record_id)), allowed_mentions=discord.AllowedMentions.none())
+                    message = await channel.send(**message_payload(data, int(record_id)))
                 try:
                     sb.table("editable_messages").update({"channel_id": str(channel.id), "message_id": str(message.id),
                         "embed_data": data, "updated_by": str(user.get("id", "")),
@@ -102,15 +104,19 @@ def register_editable_message_routes(app, login_required, is_mbl, get_bot, bot_g
                 if old_channel.id != channel.id:
                     await old_message.delete()
                 return int(record_id)
-            message = await channel.send(embed=_build_embed(data), allowed_mentions=discord.AllowedMentions.none())
+            message = await channel.send(**message_payload(data))
+            new_id = None
             try:
                 result = sb.table("editable_messages").insert({"guild_id": guild_id, "channel_id": str(channel.id),
                     "message_id": str(message.id), "embed_data": data, "created_by": str(user.get("id", "")),
                     "updated_by": str(user.get("id", ""))}).execute()
                 new_id = int(result.data[0]["id"])
-                await message.edit(embed=_build_embed(data, new_id), allowed_mentions=discord.AllowedMentions.none())
+                if data["format"] == "embed":
+                    await message.edit(**message_payload(data, new_id, editing=True))
                 return new_id
             except Exception:
+                if new_id is not None:
+                    sb.table("editable_messages").delete().eq("guild_id", guild_id).eq("id", new_id).execute()
                 await message.delete()
                 raise
 
