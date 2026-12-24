@@ -95,6 +95,13 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                 creator_role_ids = ",".join(creator_role_ids)
             if isinstance(allowed_role_ids, list):
                 allowed_role_ids = ",".join(allowed_role_ids)
+            creator_roles = list(dict.fromkeys(r.strip() for r in creator_role_ids.split(",") if r.strip()))
+            panel_roles = list(dict.fromkeys(r.strip() for r in allowed_role_ids.split(",") if r.strip()))
+            guild_roles = _bot_get(f"/guilds/{server_id}/roles") or []
+            valid_roles = {str(r["id"]) for r in guild_roles if str(r["id"]) != str(server_id)}
+            if any(r not in valid_roles for r in creator_roles + panel_roles):
+                return jsonify({"error": "Bitte gültige Serverrollen ohne @everyone auswählen."}), 400
+            creator_role_ids, allowed_role_ids = ",".join(creator_roles), ",".join(panel_roles)
 
             headers = {
                 "Authorization": f"Bot {BOT_TOKEN}",
@@ -107,15 +114,6 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             old_channel_id = existing_cfg.get("channel_id") if existing_cfg else None
 
             # ── Alten Erstell-Kanal löschen wenn vorhanden ────────────────────
-            if old_channel_id:
-                try:
-                    req_lib.delete(
-                        f"{DISCORD_API}/channels/{old_channel_id}",
-                        headers=headers, timeout=8,
-                    )
-                except Exception:
-                    pass  # Kanal existiert vielleicht nicht mehr
-
             # ── Berechtigungen für den neuen Erstell-Kanal aufbauen ───────────
             # @everyone darf sehen + beitreten, aber nicht sprechen
             bot_user = _bot_get("/users/@me") or {}
@@ -130,7 +128,7 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                 {
                     "id":    bot_user_id,
                     "type":  1,           # member
-                    "allow": str(0x100400 | 0x10000000 | 0x400),  # VIEW + CONNECT + MOVE + MANAGE_CHANNELS
+                    "allow": str(0x100400 | 0x1000000 | 0x10 | 0x400000 | 0x800000),
                     "deny":  "0",
                 },
             ]
@@ -154,12 +152,15 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
             if category_id:
                 channel_payload["parent_id"] = category_id
 
-            create_r = req_lib.post(
-                f"{DISCORD_API}/guilds/{server_id}/channels",
-                headers=headers,
-                json=channel_payload,
-                timeout=10,
-            )
+            existing_channel = _bot_get(f"/channels/{old_channel_id}") if old_channel_id else None
+            if existing_channel:
+                channel_payload.pop("type", None)
+                channel_payload["parent_id"] = category_id
+                create_r = req_lib.patch(f"{DISCORD_API}/channels/{old_channel_id}",
+                                         headers=headers, json=channel_payload, timeout=10)
+            else:
+                create_r = req_lib.post(f"{DISCORD_API}/guilds/{server_id}/channels",
+                                        headers=headers, json=channel_payload, timeout=10)
 
             if not create_r.ok:
                 return jsonify({
@@ -289,12 +290,18 @@ def register_voice_setup_routes(app, login_required, _is_mbl, _bot_get, _cached_
                 "manage_roles":    has_admin or bool(combined_perms & 0x10000000),
                 "manage_channels": has_admin or bool(combined_perms & 0x10),
                 "move_members":    has_admin or bool(combined_perms & 0x1000000),
+                "mute_members":    has_admin or bool(combined_perms & 0x400000),
+                "deafen_members":  has_admin or bool(combined_perms & 0x800000),
+                "manage_nicknames": has_admin or bool(combined_perms & 0x8000000),
+                "manage_messages": has_admin or bool(combined_perms & 0x2000),
                 "view_channel":    has_admin or bool(combined_perms & 0x400),
                 "connect":         has_admin or bool(combined_perms & 0x100000),
                 "send_messages":   has_admin or bool(combined_perms & 0x800),
                 "administrator":   has_admin,
             }
-            return jsonify({"permissions": perms})
+            highest = max((r for r in guild_roles if str(r.get("id")) in role_ids),
+                          key=lambda r: int(r.get("position", 0)), default=None)
+            return jsonify({"permissions": perms, "highest_bot_role": highest.get("name") if highest else None})
         except Exception as e:
             return jsonify({"permissions": {}, "error": str(e)}), 500
 

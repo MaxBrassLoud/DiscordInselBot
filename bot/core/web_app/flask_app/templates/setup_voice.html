@@ -161,6 +161,7 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       Benötigte Bot-Berechtigungen (kein Administrator nötig)
     </div>
+    <div class="field-hint" id="botRoleHint"></div>
     <div class="perm-list" id="permList">
       <span class="perm-chip">⏳ Lade...</span>
     </div>
@@ -206,28 +207,22 @@
       </div>
     </div>
 
-    <!-- Rollen -->
     <div class="panel-card">
-      <div class="panel-title">👥 Rollen & Berechtigungen</div>
-      <div class="panel-sub">Wer darf Kanäle erstellen und wer hat immer Zugang?</div>
-
+      <div class="panel-title">Rollen &amp; Berechtigungen</div>
+      <div class="panel-sub">Lege fest, wer Kanäle erstellen und wer sie verwalten darf.</div>
       <div class="field">
-        <label>🎙️ Erstell-Rollen (leer = jeder)</label>
-        <div class="role-chips" id="creatorRoleChips"><span style="font-size:.73rem;color:var(--text3)">Jeder darf einen Kanal erstellen</span></div>
-        <select id="creatorRoleAdd" onchange="addRole('creator', this)" style="margin-top:8px;width:100%;background:var(--bg-surface);border:1px solid var(--border);color:var(--text);font-family:'Outfit',sans-serif;font-size:.85rem;padding:8px 10px;border-radius:var(--r-sm);outline:none;">
-          <option value="">+ Erstell-Rolle hinzufügen...</option>
-        </select>
-        <div class="field-hint">Nur diese Rollen können einen eigenen Kanal erstellen.</div>
+        <label>Erstell-Rollen</label>
+        <div class="role-chips" id="creatorRoleChips"></div>
+        <select id="creatorRoleAdd" onchange="addRole('creator', this)"></select>
+        <div class="field-hint">Diese Rollen dürfen eigene Kanäle erstellen. Ohne Auswahl darf es jeder.</div>
       </div>
-
       <div class="field">
-        <label>🔑 Panel-Rollen (immer Zugang + Panel nutzen)</label>
-        <div class="role-chips" id="allowedRoleChips"><span style="font-size:.73rem;color:var(--text3)">Keine gesetzt</span></div>
-        <select id="allowedRoleAdd" onchange="addRole('allowed', this)" style="margin-top:8px;width:100%;background:var(--bg-surface);border:1px solid var(--border);color:var(--text);font-family:'Outfit',sans-serif;font-size:.85rem;padding:8px 10px;border-radius:var(--r-sm);outline:none;">
-          <option value="">+ Panel-Rolle hinzufügen...</option>
-        </select>
-        <div class="field-hint">Diese Rollen können immer beitreten und haben Zugang zum Steuerungs-Panel.</div>
+        <label>Team- und Panel-Rollen</label>
+        <div class="role-chips" id="allowedRoleChips"></div>
+        <select id="allowedRoleAdd" onchange="addRole('allowed', this)"></select>
+        <div class="field-hint">Diese Rollen haben direkten Zugang zu privaten Kanälen und dürfen Anfragen, Whitelist und Kanal verwalten. Die Host-Übergabe bleibt dem Host und Server-Admins vorbehalten.</div>
       </div>
+      <div class="field-hint">Der Bot erstellt für private Kanäle automatisch eine temporäre Zugangsrolle. Seine höchste Rolle muss über den betroffenen Mitgliederrollen und den temporären Rollen stehen.</div>
     </div>
 
     <!-- Funktionsweise Erklärung -->
@@ -236,11 +231,10 @@
       <div class="panel-sub">Übersicht über den automatischen Voice-Creator-Flow</div>
 
       <div class="info-callout">
-        <strong>1. Erstell-Kanal:</strong> Ein spezieller Voice-Kanal (<code>➕ Kanal erstellen</code>) wird in der gewählten Kategorie erstellt.<br><br>
-        <strong>2. Kanalerstellen:</strong> Wenn ein Mitglied diesem Kanal beitritt, wird automatisch ein eigener Voice-Kanal erstellt und das Mitglied dorthin verschoben.<br><br>
-        <strong>3. Panel:</strong> Im neuen Kanal erscheint ein Steuerungs-Panel mit dem der Kanalbesitzer den Kanal auf <strong>Privat</strong> stellen, User kicken, ein Limit setzen oder den Kanal löschen kann.<br><br>
-        <strong>4. Privat-Modus:</strong> Bei privatem Kanal erscheint ein Warteraum. Anfragen werden über Annehmen/Ablehnen-Buttons verwaltet. Eine temporäre Zugangs-Rolle wird automatisch erstellt und nach Kanalende gelöscht.<br><br>
-        <strong>5. Auto-Cleanup:</strong> Leere Kanäle werden nach dem eingestellten Timeout automatisch gelöscht.
+        <strong>Erstellen</strong> – Mitglieder betreten den Erstell-Kanal und erhalten einen eigenen Sprachkanal.<br><br>
+        <strong>Privat</strong> – Wartende bleiben im selben Kanal, werden stumm- und taubgeschaltet und mit einem orangefarbenen Punkt angezeigt. Der Streamer-Punkt hat Vorrang.<br><br>
+        <strong>Verwalten</strong> – Host und berechtigtes Team bearbeiten Anfragen und die Whitelist. Der Host kann die Kontrolle übergeben.<br><br>
+        <strong>Aufräumen</strong> – Leere Kanäle und ihre Zugangsrollen werden nach dem Timeout gelöscht.
       </div>
     </div>
 
@@ -298,10 +292,17 @@ async function checkPermissions() {
     const r = await fetchSetup(`/api/setup/voice/${SERVER_ID}/permissions`);
     const d = await r.json();
     const perms = d.permissions || {};
+    document.getElementById('botRoleHint').textContent = d.highest_bot_role
+      ? 'Höchste Bot-Rolle: ' + d.highest_bot_role + '. Rollenposition für Nicknamen und Zugangsrollen prüfen.'
+      : 'Bot-Rolle konnte nicht ermittelt werden.';
     const required = [
       { key: 'manage_roles',    label: 'Manage Roles' },
       { key: 'manage_channels', label: 'Manage Channels' },
       { key: 'move_members',    label: 'Move Members' },
+      { key: 'mute_members',    label: 'Mitglieder stummschalten' },
+      { key: 'deafen_members',  label: 'Mitglieder taubschalten' },
+      { key: 'manage_nicknames', label: 'Nicknamen verwalten' },
+      { key: 'manage_messages', label: 'Nachrichten verwalten (Anpinnen)' },
       { key: 'view_channel',    label: 'View Channel' },
       { key: 'connect',         label: 'Connect' },
       { key: 'send_messages',   label: 'Send Messages' },
@@ -327,7 +328,8 @@ async function loadChannelsAndRoles() {
 
 function fillSelects() {
   const cats = _channels.filter(c => c.type === 4);
-  const roleOpts = _roles.map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
+  const roleOpts = _roles.filter(r => String(r.id) !== String(SERVER_ID) && !r.managed)
+    .map(r => `<option value="${esc(r.id)}">@${esc(r.name)}</option>`).join('');
 
   document.getElementById('cfg_category').innerHTML =
     '<option value="">(Server-Root – keine Kategorie)</option>' +
